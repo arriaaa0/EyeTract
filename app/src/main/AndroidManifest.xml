@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EyeTract — AndroidManifest.xml -->
+<!-- Package: com.thesis.eyetract -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- ── Permissions ──────────────────────────────────────────────────── -->
+
+    <!-- Camera: required for CameraX live preview + MediaPipe Face Mesh -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Internet: required for Firebase Auth, Firestore sync, Storage upload -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Read external storage: for loading ad material images (JPEG/PNG)   -->
+    <!-- API 26–28: READ_EXTERNAL_STORAGE; API 33+: READ_MEDIA_IMAGES       -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_IMAGES"
+        android:minSdkVersion="33" />
+
+    <!-- ── Hardware feature declarations ────────────────────────────────── -->
+    <!-- Front-facing camera is required for MediaPipe gaze tracking        -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="true" />
+    <uses-feature
+        android:name="android.hardware.camera.front"
+        android:required="true" />
+
+    <application
+        android:name=".EyeTractApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.EyeTract"
+        android:usesCleartextTraffic="false">
+
+        <!-- ── MainActivity (single-activity Compose host) ───────────────── -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.EyeTract"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>
