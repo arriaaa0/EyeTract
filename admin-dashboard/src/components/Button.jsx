@@ -1,9 +1,12 @@
-export function Button({ children, className = "", ...props }) {
+export function Button({ children, className = "", variant = "primary", ...props }) {
+  const base = "flex items-center justify-center font-medium text-sm px-4 py-2 rounded-lg transition-colors disabled:opacity-50";
+  const variants = {
+    primary: "bg-[#1A2C3D] hover:bg-[#2A3F54] text-white",
+    outline: "border border-[#E0E4E8] text-[#2A2B30] hover:bg-[#F4F6F8] bg-white",
+  };
+
   return (
-    <button
-      className={`bg-[#1A2C3D] hover:bg-[#2A3F54] text-white font-medium py-2.5 px-4 rounded-lg transition-colors disabled:opacity-50 ${className}`}
-      {...props}
-    >
+    <button className={`${base} ${variants[variant]} ${className}`} {...props}>
       {children}
     </button>
   );

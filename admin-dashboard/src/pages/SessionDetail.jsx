@@ -1,8 +1,169 @@
+import { useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { ChevronRight, ArrowLeft } from "lucide-react";
+import { Button } from "../components/Button";
+import { HeatmapLegend } from "../components/HeatmapLegend";
+import { mockSessions } from "../data/mockData";
+
 export default function SessionDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const session = mockSessions.find((s) => s.id === id);
+  const [showHeatmap, setShowHeatmap] = useState(true);
+
+  if (!session) {
+    return <div className="p-6 text-gray-400">Session not found.</div>;
+  }
+
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-medium text-gray-800">Session Detail</h1>
-      <p className="text-gray-500 mt-2">Coming soon.</p>
+    <div className="p-6">
+
+      {/* Breadcrumb */}
+      <div className="flex items-center gap-2 text-sm text-[#6B7280] mb-4">
+        <button onClick={() => navigate("/sessions")} className="hover:text-[#2E9E8F]">Sessions</button>
+        <ChevronRight className="w-4 h-4" />
+        <span className="font-mono">{session.participantCode}</span>
+        <ChevronRight className="w-4 h-4" />
+        <span className="text-[#2A2B30]">Session Detail</span>
+      </div>
+
+      {/* Back Button */}
+      <Button variant="outline" className="mb-4" onClick={() => navigate("/sessions")}>
+        <ArrowLeft className="w-4 h-4 mr-2" />
+        Back to Sessions
+      </Button>
+
+      {/* Main Content */}
+      <div className="grid grid-cols-3 gap-6">
+
+        {/* Left — Heatmap */}
+        <div className="col-span-2 space-y-6">
+          <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-[#2A2B30]">
+                Attention Map — {session.advertisement}
+              </h2>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-[#6B7280]">
+                  {showHeatmap ? "Show Original Ad" : "Show Attention Map"}
+                </span>
+                <button
+                  onClick={() => setShowHeatmap(!showHeatmap)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                    showHeatmap ? "bg-[#2E9E8F]" : "bg-[#D1D5DB]"
+                  }`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    showHeatmap ? "translate-x-6" : "translate-x-1"
+                  }`} />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center">
+              {showHeatmap ? (
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
+                  }}
+                />
+              ) : (
+                <div className="text-center p-8">
+                  <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
+                    <span className="text-4xl">📢</span>
+                  </div>
+                  <p className="text-[#6B7280]">Advertisement Material</p>
+                  <p className="text-sm text-[#6B7280] mt-1">{session.advertisement}</p>
+                </div>
+              )}
+            </div>
+            <HeatmapLegend />
+          </div>
+
+          {/* AOI Metrics Table */}
+          <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
+            <h3 className="text-lg font-semibold text-[#2A2B30] mb-4">Area of Interest (AOI) Metrics</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Zone</th>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Attention %</th>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Dwell Time (sec)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E0E4E8]">
+                  {session.aoiMetrics.map((metric, idx) => (
+                    <tr key={idx}>
+                      <td className="px-4 py-3 text-sm text-[#2A2B30]">{metric.zone}</td>
+                      <td className="px-4 py-3 text-sm text-[#2A2B30]">
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 bg-[#E0E4E8] rounded-full h-2 overflow-hidden max-w-[200px]">
+                            <div
+                              className="h-full rounded-full"
+                              style={{ width: `${metric.attentionPercent}%`, backgroundColor: "#2E9E8F" }}
+                            />
+                          </div>
+                          <span className="font-medium">{metric.attentionPercent}%</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-[#2A2B30] font-mono">{metric.dwellTime}s</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Right — Session Info */}
+        <div className="space-y-6">
+          <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
+            <h3 className="text-lg font-semibold text-[#2A2B30] mb-4">Session Metadata</h3>
+            <div className="space-y-3">
+              {[
+                { label: "Participant Code", value: session.participantCode, mono: true },
+                { label: "Date", value: session.date },
+                { label: "Duration", value: session.duration },
+                { label: "Advertisement", value: session.advertisement },
+                { label: "Group", value: session.group },
+              ].map(({ label, value, mono }) => (
+                <div key={label}>
+                  <p className="text-xs text-[#6B7280] mb-1">{label}</p>
+                  <p className={`text-sm text-[#2A2B30] ${mono ? "font-mono" : ""}`}>{value}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
+            <h3 className="text-lg font-semibold text-[#2A2B30] mb-4">Attention Summary</h3>
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs text-[#6B7280] mb-1">Top Focus Zone</p>
+                <p className="text-sm text-[#2A2B30]">{session.topFocusZone}</p>
+              </div>
+              <div>
+                <p className="text-xs text-[#6B7280] mb-1">Total Fixation Time</p>
+                <p className="text-sm text-[#2A2B30]">{session.totalFixationTime}</p>
+              </div>
+              <div className="pt-3 border-t border-[#E0E4E8]">
+                <p className="text-sm text-[#2A2B30] leading-relaxed">{session.insight}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <Button variant="outline" className="w-full" onClick={() => navigate("/comparison")}>
+              Compare Sessions
+            </Button>
+            <Button className="w-full" onClick={() => navigate("/export")}>
+              Export
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,8 +1,296 @@
+import { useState, useEffect } from "react";
+import { Upload, Archive, Edit } from "lucide-react";
+import {
+  collection,
+  getDocs,
+  doc,
+  setDoc,
+  updateDoc,
+  addDoc,
+} from "firebase/firestore";
+import { db } from "../firebase";
+import { Button } from "../components/Button";
+import { StatusBadge } from "../components/StatusBadge";
+import { Alert } from "../components/Alert";
+
+const themes = [
+  { id: "default", name: "EyeTract Blue/Teal", primary: "#2E9E8F", secondary: "#42B4E6" },
+  { id: "coral", name: "Coral Sunset", primary: "#FF6B6B", secondary: "#FFA07A" },
+  { id: "purple", name: "Royal Purple", primary: "#9B59B6", secondary: "#BB8FCE" },
+];
+
 export default function ContentManagement() {
+  const [materials, setMaterials] = useState([]);
+  const [logoPreview, setLogoPreview] = useState(null);
+  const [selectedTheme, setSelectedTheme] = useState("default");
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [fetchLoading, setFetchLoading] = useState(true);
+  const [success, setSuccess] = useState("");
+  const [error, setError] = useState("");
+
+  // Fetch ad materials from Firestore
+  const fetchMaterials = async () => {
+    setFetchLoading(true);
+    try {
+      const snapshot = await getDocs(collection(db, "adMaterials"));
+      setMaterials(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    } catch (err) {
+      setError("Failed to load materials.");
+    } finally {
+      setFetchLoading(false);
+    }
+  };
+
+  // Fetch saved settings from Firestore
+  const fetchSettings = async () => {
+    try {
+      const snapshot = await getDocs(collection(db, "settings"));
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        if (data.theme) setSelectedTheme(data.theme);
+        if (data.logo) setLogoPreview(data.logo);
+      });
+    } catch (err) {
+      console.error("Failed to load settings:", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchMaterials();
+    fetchSettings();
+  }, []);
+
+  // Logo upload — saved as base64 to Firestore
+  const handleLogoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setError("Only JPEG and PNG files are accepted.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => setLogoPreview(e.target.result);
+    reader.readAsDataURL(file);
+  };
+
+  // Save branding settings to Firestore
+  const saveBranding = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      await setDoc(doc(db, "settings", "branding"), {
+        theme: selectedTheme,
+        logo: logoPreview || null,
+        updatedAt: new Date().toISOString(),
+      });
+      setSuccess("Branding settings saved successfully!");
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      setError("Failed to save branding settings.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Upload new ad material
+  const handleUploadMaterial = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setError("Only JPEG and PNG files are accepted (720×1280 to 1080×1920).");
+      return;
+    }
+    try {
+      await addDoc(collection(db, "adMaterials"), {
+        name: file.name,
+        dateUploaded: new Date().toISOString().split("T")[0],
+        status: "Active",
+      });
+      setSuccess("Material uploaded successfully!");
+      setTimeout(() => setSuccess(""), 3000);
+      fetchMaterials();
+    } catch (err) {
+      setError("Failed to upload material.");
+    }
+  };
+
+  // Toggle archive — no deletion per adviser requirement
+  const toggleArchive = async (material) => {
+    const newStatus = material.status === "Active" ? "Archived" : "Active";
+    try {
+      await updateDoc(doc(db, "adMaterials", material.id), { status: newStatus });
+      setMaterials(materials.map((m) =>
+        m.id === material.id ? { ...m, status: newStatus } : m
+      ));
+    } catch (err) {
+      setError("Failed to update material status.");
+    }
+  };
+
+  // Rename material
+  const handleRename = async (material) => {
+    if (!renameValue.trim()) return;
+    try {
+      await updateDoc(doc(db, "adMaterials", material.id), { name: renameValue });
+      setMaterials(materials.map((m) =>
+        m.id === material.id ? { ...m, name: renameValue } : m
+      ));
+      setRenamingId(null);
+      setRenameValue("");
+    } catch (err) {
+      setError("Failed to rename material.");
+    }
+  };
+
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-medium text-gray-800">Content Management</h1>
-      <p className="text-gray-500 mt-2">Coming soon.</p>
+    <div className="p-6">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">Content Management</h1>
+        <p className="text-[#6B7280]">Update system-wide visual settings and advertisement content</p>
+      </div>
+
+      {error && <Alert type="error">{error}</Alert>}
+      {success && <Alert type="success">{success}</Alert>}
+
+      {/* Branding & Theme */}
+      <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6 mb-6 mt-4">
+        <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">Branding & Theme</h2>
+        <div className="grid grid-cols-2 gap-6">
+
+          {/* Logo Upload */}
+          <div>
+            <label className="block text-sm font-medium text-[#2A2B30] mb-2">Logo Upload</label>
+            <div className="border-2 border-dashed border-[#E0E4E8] rounded-lg p-6 text-center hover:border-[#2E9E8F] transition-colors">
+              <input type="file" accept="image/jpeg,image/png" onChange={handleLogoUpload} className="hidden" id="logo-upload" />
+              <label htmlFor="logo-upload" className="cursor-pointer">
+                {logoPreview ? (
+                  <div>
+                    <img src={logoPreview} alt="Logo preview" className="max-h-24 mx-auto mb-2" />
+                    <p className="text-sm text-[#6B7280]">Click to change</p>
+                  </div>
+                ) : (
+                  <>
+                    <Upload className="w-8 h-8 mx-auto mb-2 text-[#6B7280]" />
+                    <p className="text-sm text-[#6B7280]">Click to upload (JPEG/PNG)</p>
+                  </>
+                )}
+              </label>
+            </div>
+          </div>
+
+          {/* Theme Selector */}
+          <div>
+            <label className="block text-sm font-medium text-[#2A2B30] mb-2">Theme / Color Scheme</label>
+            <div className="space-y-3">
+              {themes.map((theme) => (
+                <button
+                  key={theme.id}
+                  onClick={() => setSelectedTheme(theme.id)}
+                  className={`w-full p-3 rounded-lg border-2 text-left flex items-center gap-3 transition-all ${
+                    selectedTheme === theme.id
+                      ? "border-[#2E9E8F] bg-[#2E9E8F]/5"
+                      : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
+                  }`}
+                >
+                  <div className="flex gap-1">
+                    <div className="w-6 h-6 rounded" style={{ backgroundColor: theme.primary }} />
+                    <div className="w-6 h-6 rounded" style={{ backgroundColor: theme.secondary }} />
+                  </div>
+                  <span className="text-sm font-medium text-[#2A2B30]">{theme.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <Alert type="info">
+          Changes to logo and theme will appear in the mobile app after the next sync.
+        </Alert>
+
+        <div className="mt-4">
+          <Button onClick={saveBranding} disabled={loading}>
+            {loading ? "Saving..." : "Save Branding Settings"}
+          </Button>
+        </div>
+      </div>
+
+      {/* Advertisement Materials */}
+      <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-[#2A2B30]">Advertisement Materials</h2>
+          <div>
+            <input type="file" accept="image/jpeg,image/png" onChange={handleUploadMaterial} className="hidden" id="material-upload" />
+            <label htmlFor="material-upload">
+              <Button as="span" className="cursor-pointer">
+                <Upload className="w-4 h-4 mr-2" />
+                Upload New Material
+              </Button>
+            </label>
+          </div>
+        </div>
+
+        <Alert type="warning">
+          Archived materials remain visible to preserve session records. No test data is deleted per data integrity requirements.
+        </Alert>
+
+        {fetchLoading ? (
+          <div className="text-center py-8 text-[#6B7280] text-sm">Loading materials...</div>
+        ) : materials.length === 0 ? (
+          <div className="text-center py-8 text-[#6B7280] text-sm">No materials yet. Upload your first ad material above.</div>
+        ) : (
+          <div className="grid grid-cols-4 gap-4 mt-6">
+            {materials.map((material) => (
+              <div key={material.id} className={`border border-[#E0E4E8] rounded-lg overflow-hidden ${material.status === "Archived" ? "opacity-60" : ""}`}>
+                <div className="aspect-video bg-[#F4F6F8] flex items-center justify-center border-b border-[#E0E4E8] relative">
+                  <span className="text-4xl">📢</span>
+                  {material.status === "Archived" && (
+                    <div className="absolute inset-0 bg-[#D1D5DB]/40 flex items-center justify-center">
+                      <StatusBadge status="Archived" />
+                    </div>
+                  )}
+                </div>
+                <div className="p-3">
+                  {renamingId === material.id ? (
+                    <div className="mb-2">
+                      <input
+                        type="text"
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        className="w-full px-2 py-1 text-xs border border-[#E0E4E8] rounded mb-1 focus:outline-none focus:ring-1 focus:ring-[#42B4E6]"
+                        autoFocus
+                      />
+                      <div className="flex gap-1">
+                        <button onClick={() => handleRename(material)} className="flex-1 text-xs py-1 bg-[#2E9E8F] text-white rounded">Save</button>
+                        <button onClick={() => setRenamingId(null)} className="flex-1 text-xs py-1 border border-[#E0E4E8] rounded text-[#6B7280]">Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-medium text-[#2A2B30] mb-1 truncate">{material.name}</p>
+                  )}
+                  <p className="text-xs text-[#6B7280] mb-3">{material.dateUploaded}</p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => { setRenamingId(material.id); setRenameValue(material.name); }}
+                      className="flex-1 text-xs px-2 py-1.5 rounded border border-[#E0E4E8] text-[#2E9E8F] hover:bg-[#F4F6F8] flex items-center justify-center gap-1"
+                    >
+                      <Edit className="w-3 h-3" /> Rename
+                    </button>
+                    <button
+                      onClick={() => toggleArchive(material)}
+                      className="flex-1 text-xs px-2 py-1.5 rounded border border-[#E0E4E8] text-[#6B7280] hover:bg-[#F4F6F8] flex items-center justify-center gap-1"
+                    >
+                      <Archive className="w-3 h-3" />
+                      {material.status === "Active" ? "Archive" : "Restore"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

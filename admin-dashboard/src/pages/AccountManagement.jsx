@@ -1,8 +1,274 @@
+import { useState, useEffect } from "react";
+import { Plus, ChevronDown } from "lucide-react";
+import {
+  collection,
+  getDocs,
+  doc,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+} from "firebase/auth";
+import { db, auth } from "../firebase";
+import { Button } from "../components/Button";
+import { StatusBadge } from "../components/StatusBadge";
+import { Alert } from "../components/Alert";
+
 export default function AccountManagement() {
+  const [accounts, setAccounts] = useState([]);
+  const [showModal, setShowModal] = useState(false);
+  const [showRoleMenu, setShowRoleMenu] = useState(null);
+  const [newAccount, setNewAccount] = useState({ name: "", email: "", role: "Regular User" });
+  const [loading, setLoading] = useState(false);
+  const [fetchLoading, setFetchLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Fetch accounts from Firestore
+  const fetchAccounts = async () => {
+    setFetchLoading(true);
+    try {
+      const snapshot = await getDocs(collection(db, "users"));
+      const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      setAccounts(data);
+    } catch (err) {
+      setError("Failed to load accounts.");
+    } finally {
+      setFetchLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAccounts();
+  }, []);
+
+  // Create new account in Firebase Auth + Firestore
+  const handleAdd = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      // Create Firebase Auth user with temp password
+      const tempPassword = "EyeTract@2026!";
+      const userCredential = await createUserWithEmailAndPassword(
+        auth,
+        newAccount.email,
+        tempPassword
+      );
+      const uid = userCredential.user.uid;
+
+      // Save user data to Firestore
+      await setDoc(doc(db, "users", uid), {
+        name: newAccount.name,
+        email: newAccount.email,
+        role: newAccount.role,
+        status: "Active",
+        lastLogin: "Never",
+        createdAt: new Date().toISOString(),
+      });
+
+      // Send password reset so user sets their own password
+      await sendPasswordResetEmail(auth, newAccount.email);
+
+      setSuccess(`Account created! A password setup email was sent to ${newAccount.email}.`);
+      setNewAccount({ name: "", email: "", role: "Regular User" });
+      setShowModal(false);
+      fetchAccounts();
+    } catch (err) {
+      setError(err.message || "Failed to create account.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Deactivate / reactivate — no deletion per adviser requirement
+  const toggleStatus = async (account) => {
+    const newStatus = account.status === "Active" ? "Inactive" : "Active";
+    try {
+      await updateDoc(doc(db, "users", account.id), { status: newStatus });
+      setAccounts(accounts.map((a) =>
+        a.id === account.id ? { ...a, status: newStatus } : a
+      ));
+    } catch (err) {
+      setError("Failed to update account status.");
+    }
+  };
+
+  // Update role
+  const updateRole = async (account, newRole) => {
+    try {
+      await updateDoc(doc(db, "users", account.id), { role: newRole });
+      setAccounts(accounts.map((a) =>
+        a.id === account.id ? { ...a, role: newRole } : a
+      ));
+      setShowRoleMenu(null);
+    } catch (err) {
+      setError("Failed to update role.");
+    }
+  };
+
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-medium text-gray-800">Account Management</h1>
-      <p className="text-gray-500 mt-2">Coming soon.</p>
+    <div className="p-6">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">Account Management</h1>
+          <p className="text-[#6B7280]">Manage researcher accounts and role assignments</p>
+        </div>
+        <Button onClick={() => setShowModal(true)}>
+          <Plus className="w-4 h-4 mr-2" />
+          Add Account
+        </Button>
+      </div>
+
+      <Alert type="info">
+        Accounts are deactivated only — never deleted. This preserves all session records tied to each researcher per data integrity requirements.
+      </Alert>
+
+      {error && <Alert type="error">{error}</Alert>}
+      {success && <Alert type="success">{success}</Alert>}
+
+      <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] mt-6">
+        {fetchLoading ? (
+          <div className="p-10 text-center text-[#6B7280] text-sm">Loading accounts...</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
+                <tr>
+                  {["Name", "Email", "Role", "Status", "Last Login", "Actions"].map((h) => (
+                    <th key={h} className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E0E4E8]">
+                {accounts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
+                      No accounts found. Add your first account above.
+                    </td>
+                  </tr>
+                ) : (
+                  accounts.map((account) => (
+                    <tr key={account.id} className={account.status === "Inactive" ? "bg-[#F9FAFB]" : ""}>
+                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
+                        {account.name}
+                      </td>
+                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
+                        {account.email}
+                      </td>
+                      <td className="px-6 py-4">
+                        <StatusBadge role={account.role} />
+                      </td>
+                      <td className="px-6 py-4">
+                        <StatusBadge status={account.status} />
+                      </td>
+                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#6B7280]"}`}>
+                        {account.lastLogin}
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3 relative">
+                          {/* Edit Role dropdown */}
+                          <div className="relative">
+                            <button
+                              onClick={() => setShowRoleMenu(showRoleMenu === account.id ? null : account.id)}
+                              className="text-[#2E9E8F] hover:text-[#267f72] flex items-center gap-1 text-sm"
+                            >
+                              Edit Role <ChevronDown className="w-4 h-4" />
+                            </button>
+                            {showRoleMenu === account.id && (
+                              <div className="absolute left-0 top-7 bg-white border border-[#E0E4E8] rounded-lg shadow-lg z-10 w-36">
+                                {["Regular User", "Super Admin", "IT Admin"].map((role) => (
+                                  <button
+                                    key={role}
+                                    onClick={() => updateRole(account, role)}
+                                    className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F4F6F8] ${account.role === role ? "text-[#2E9E8F] font-medium" : "text-[#2A2B30]"}`}
+                                  >
+                                    {role}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Deactivate toggle */}
+                          <button
+                            onClick={() => toggleStatus(account)}
+                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                              account.status === "Active" ? "bg-[#22C55E]" : "bg-[#D1D5DB]"
+                            }`}
+                            title={account.status === "Active" ? "Deactivate account" : "Reactivate account"}
+                          >
+                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                              account.status === "Active" ? "translate-x-6" : "translate-x-1"
+                            }`} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add Account Modal */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
+            <h2 className="text-xl font-semibold text-[#2A2B30] mb-4">Add New Account</h2>
+            {error && <Alert type="error">{error}</Alert>}
+            <form onSubmit={handleAdd} className="space-y-4 mt-4">
+              <div>
+                <label className="block text-sm font-medium text-[#2A2B30] mb-2">Full Name</label>
+                <input
+                  type="text"
+                  value={newAccount.name}
+                  onChange={(e) => setNewAccount({ ...newAccount, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[#2A2B30] mb-2">Email</label>
+                <input
+                  type="email"
+                  value={newAccount.email}
+                  onChange={(e) => setNewAccount({ ...newAccount, email: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[#2A2B30] mb-2">Assign Role</label>
+                <select
+                  value={newAccount.role}
+                  onChange={(e) => setNewAccount({ ...newAccount, role: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
+                >
+                  <option>Regular User</option>
+                  <option>Super Admin</option>
+                  <option>IT Admin</option>
+                </select>
+              </div>
+              <p className="text-xs text-[#6B7280]">
+                A temporary password will be assigned and a password reset email will be sent to the new user automatically.
+              </p>
+              <div className="flex gap-3 pt-2">
+                <Button type="submit" className="flex-1" disabled={loading}>
+                  {loading ? "Creating..." : "Create Account"}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => { setShowModal(false); setError(""); }} className="flex-1">
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

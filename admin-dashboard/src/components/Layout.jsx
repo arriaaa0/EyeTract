@@ -1,0 +1,100 @@
+import { useState } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
+import { signOut } from "firebase/auth";
+import { auth } from "../firebase";
+import {
+  LayoutDashboard,
+  GitCompare,
+  Users,
+  Settings,
+  LogOut,
+  Eye,
+  Menu,
+  X,
+} from "lucide-react";
+
+const navItems = [
+  { to: "/sessions", icon: LayoutDashboard, label: "Sessions" },
+  { to: "/comparison", icon: GitCompare, label: "Comparison" },
+  { to: "/accounts", icon: Users, label: "Accounts" },
+  { to: "/content", icon: Settings, label: "Content" },
+];
+
+export default function Layout({ children }) {
+  const navigate = useNavigate();
+  const [collapsed, setCollapsed] = useState(false);
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    navigate("/");
+  };
+
+  return (
+    <div className="min-h-screen flex bg-gray-50">
+      
+      {/* Sidebar */}
+      <aside
+        className={`flex flex-col bg-[#1A2C3D] text-white transition-all duration-300 ${
+          collapsed ? "w-16" : "w-56"
+        }`}
+      >
+        {/* Logo */}
+        <div className="flex items-center gap-2 px-4 py-5 border-b border-white/10">
+          <Eye className="w-6 h-6 text-[#2E9E8F] flex-shrink-0" />
+          {!collapsed && (
+            <span className="text-lg font-bold tracking-wide">EyeTract</span>
+          )}
+        </div>
+
+        {/* Nav links */}
+        <nav className="flex-1 py-4 space-y-1 px-2">
+          {navItems.map(({ to, icon: Icon, label }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                  isActive
+                    ? "bg-[#2E9E8F] text-white"
+                    : "text-white/70 hover:bg-white/10 hover:text-white"
+                }`
+              }
+            >
+              <Icon className="w-5 h-5 flex-shrink-0" />
+              {!collapsed && <span>{label}</span>}
+            </NavLink>
+          ))}
+        </nav>
+
+        {/* Collapse toggle + Logout */}
+        <div className="px-2 pb-4 space-y-1 border-t border-white/10 pt-3">
+          <button
+            onClick={() => setCollapsed(!collapsed)}
+            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-white/70 hover:bg-white/10 hover:text-white w-full transition-colors"
+          >
+            {collapsed ? (
+              <Menu className="w-5 h-5 flex-shrink-0" />
+            ) : (
+              <>
+                <X className="w-5 h-5 flex-shrink-0" />
+                <span>Collapse</span>
+              </>
+            )}
+          </button>
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-white/70 hover:bg-white/10 hover:text-white w-full transition-colors"
+          >
+            <LogOut className="w-5 h-5 flex-shrink-0" />
+            {!collapsed && <span>Log out</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main content */}
+      <main className="flex-1 overflow-auto">
+        {children}
+      </main>
+    </div>
+  );
+}
