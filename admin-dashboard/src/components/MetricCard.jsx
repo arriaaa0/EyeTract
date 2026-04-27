@@ -6,7 +6,7 @@ export function MetricCard({ title, value, icon: Icon }) {
       </div>
       <div>
         <p className="text-sm text-[#6B7280]">{title}</p>
-        <p className="text-2xl font-bold text-[#1A2C3D]">{value}</p>
+        <p className="text-2xl font-bold text-[#19475F]">{value}</p>
       </div>
     </div>
   );

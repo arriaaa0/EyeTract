@@ -1,19 +1,36 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../firebase";
 import { ChevronRight, ArrowLeft } from "lucide-react";
 import { Button } from "../components/Button";
 import { HeatmapLegend } from "../components/HeatmapLegend";
-import { mockSessions } from "../data/mockData";
 
 export default function SessionDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const session = mockSessions.find((s) => s.id === id);
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [showHeatmap, setShowHeatmap] = useState(true);
 
-  if (!session) {
-    return <div className="p-6 text-gray-400">Session not found.</div>;
-  }
+  useEffect(() => {
+    const fetchSession = async () => {
+      try {
+        const docSnap = await getDoc(doc(db, "sessions", id));
+        if (docSnap.exists()) {
+          setSession({ id: docSnap.id, ...docSnap.data() });
+        }
+      } catch (err) {
+        console.error("Failed to fetch session:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSession();
+  }, [id]);
+
+  if (loading) return <div className="p-8 text-center text-[#6B7280] text-sm">Loading session...</div>;
+  if (!session) return <div className="p-8 text-center text-[#6B7280] text-sm">Session not found.</div>;
 
   return (
     <div className="p-6">

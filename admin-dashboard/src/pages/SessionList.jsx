@@ -1,29 +1,56 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Search, Filter, Users, BarChart3, Image } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { db } from "../firebase";
 import { MetricCard } from "../components/MetricCard";
 import { StatusBadge } from "../components/StatusBadge";
 import { Button } from "../components/Button";
-import { mockSessions, dashboardStats } from "../data/mockData";
 
 export default function SessionList() {
   const navigate = useNavigate();
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterAd, setFilterAd] = useState("All");
   const [filterGroup, setFilterGroup] = useState("All");
   const [showFilters, setShowFilters] = useState(false);
 
-  const advertisements = ["All", ...new Set(mockSessions.map((s) => s.advertisement))];
-  const groups = ["All", ...new Set(mockSessions.map((s) => s.group))];
+  const fetchSessions = async () => {
+    setLoading(true);
+    try {
+      const q = query(collection(db, "sessions"), orderBy("date", "desc"));
+      const snapshot = await getDocs(q);
+      const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      setSessions(data);
+    } catch (err) {
+      console.error("Failed to fetch sessions:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const filteredSessions = mockSessions.filter((session) => {
+  useEffect(() => {
+    fetchSessions();
+  }, []);
+
+  const advertisements = ["All", ...new Set(sessions.map((s) => s.advertisement))];
+  const groups = ["All", ...new Set(sessions.map((s) => s.group))];
+
+  const filteredSessions = sessions.filter((session) => {
     const matchesSearch =
-      session.participantCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      session.advertisement.toLowerCase().includes(searchQuery.toLowerCase());
+      session.participantCode?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      session.advertisement?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesAd = filterAd === "All" || session.advertisement === filterAd;
     const matchesGroup = filterGroup === "All" || session.group === filterGroup;
     return matchesSearch && matchesAd && matchesGroup;
   });
+
+  const dashboardStats = {
+    sessionsRecorded: sessions.length,
+    participantsTested: new Set(sessions.map((s) => s.participantCode)).size,
+    adsAnalyzed: new Set(sessions.map((s) => s.advertisement)).size,
+  };
 
   return (
     <div className="p-6">
@@ -58,7 +85,6 @@ export default function SessionList() {
             </Button>
           </div>
 
-          {/* Filter dropdowns */}
           {showFilters && (
             <div className="flex gap-4 mt-4">
               <div className="flex-1">
@@ -68,9 +94,7 @@ export default function SessionList() {
                   onChange={(e) => setFilterAd(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
                 >
-                  {advertisements.map((ad) => (
-                    <option key={ad} value={ad}>{ad}</option>
-                  ))}
+                  {advertisements.map((ad) => <option key={ad} value={ad}>{ad}</option>)}
                 </select>
               </div>
               <div className="flex-1">
@@ -80,9 +104,7 @@ export default function SessionList() {
                   onChange={(e) => setFilterGroup(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
                 >
-                  {groups.map((g) => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
+                  {groups.map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
               </div>
               <div className="flex items-end">
@@ -98,19 +120,24 @@ export default function SessionList() {
           <table className="w-full">
             <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">Participant Code</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">Date</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">Advertisement</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">Group</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">Action</th>
+                {["Participant Code", "Date", "Advertisement", "Group", "Status", "Action"].map((h) => (
+                  <th key={h} className="px-6 py-3 text-left text-xs font-medium text-[#6B7280] uppercase tracking-wider">{h}</th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E0E4E8]">
-              {filteredSessions.length === 0 ? (
+              {loading ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-gray-400 text-sm">
-                    No sessions match your search or filters.
+                  <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
+                    Loading sessions...
+                  </td>
+                </tr>
+              ) : filteredSessions.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
+                    {sessions.length === 0
+                      ? "No sessions yet. Sessions will appear here once the mobile app syncs data."
+                      : "No sessions match your search or filters."}
                   </td>
                 </tr>
               ) : (
@@ -139,7 +166,7 @@ export default function SessionList() {
 
         <div className="px-6 py-4 border-t border-[#E0E4E8] flex items-center justify-between">
           <p className="text-sm text-[#6B7280]">
-            Showing {filteredSessions.length} of {mockSessions.length} sessions
+            Showing {filteredSessions.length} of {sessions.length} sessions
           </p>
           <p className="text-xs text-[#6B7280] italic">
             Pagination available when sessions exceed 10 records.

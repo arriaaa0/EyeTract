@@ -8,6 +8,8 @@ import AccountManagement from "./pages/AccountManagement";
 import ContentManagement from "./pages/ContentManagement";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Layout from "./components/Layout";
+import RoleProtectedRoute from "./components/RoleProtectedRoute";
+
 
 function App() {
   return (
@@ -36,12 +38,16 @@ function App() {
         } />
         <Route path="/accounts" element={
           <ProtectedRoute>
-            <Layout><AccountManagement /></Layout>
+            <RoleProtectedRoute allowedRoles={["Super Admin", "IT Admin"]}>
+              <Layout><AccountManagement /></Layout>
+            </RoleProtectedRoute>
           </ProtectedRoute>
         } />
         <Route path="/content" element={
           <ProtectedRoute>
-            <Layout><ContentManagement /></Layout>
+            <RoleProtectedRoute allowedRoles={["Super Admin", "IT Admin"]}>
+              <Layout><ContentManagement /></Layout>
+            </RoleProtectedRoute>
           </ProtectedRoute>
         } />
       </Routes>

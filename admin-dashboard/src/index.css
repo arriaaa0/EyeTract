@@ -1,3 +1,8 @@
+:root {
+  --color-primary: #2E9E8F;
+  --color-secondary: #42B4E6;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

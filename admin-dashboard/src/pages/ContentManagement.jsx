@@ -30,7 +30,6 @@ export default function ContentManagement() {
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
-  // Fetch ad materials from Firestore
   const fetchMaterials = async () => {
     setFetchLoading(true);
     try {
@@ -43,13 +42,19 @@ export default function ContentManagement() {
     }
   };
 
-  // Fetch saved settings from Firestore
   const fetchSettings = async () => {
     try {
       const snapshot = await getDocs(collection(db, "settings"));
       snapshot.docs.forEach((d) => {
         const data = d.data();
-        if (data.theme) setSelectedTheme(data.theme);
+        if (data.theme) {
+          setSelectedTheme(data.theme);
+          const theme = themes.find((t) => t.id === data.theme);
+          if (theme) {
+            document.documentElement.style.setProperty("--color-primary", theme.primary);
+            document.documentElement.style.setProperty("--color-secondary", theme.secondary);
+          }
+        }
         if (data.logo) setLogoPreview(data.logo);
       });
     } catch (err) {
@@ -62,7 +67,6 @@ export default function ContentManagement() {
     fetchSettings();
   }, []);
 
-  // Logo upload — saved as base64 to Firestore
   const handleLogoUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -75,7 +79,6 @@ export default function ContentManagement() {
     reader.readAsDataURL(file);
   };
 
-  // Save branding settings to Firestore
   const saveBranding = async () => {
     setLoading(true);
     setError("");
@@ -85,6 +88,14 @@ export default function ContentManagement() {
         logo: logoPreview || null,
         updatedAt: new Date().toISOString(),
       });
+
+      // Apply theme colors to the actual UI immediately
+      const theme = themes.find((t) => t.id === selectedTheme);
+      if (theme) {
+        document.documentElement.style.setProperty("--color-primary", theme.primary);
+        document.documentElement.style.setProperty("--color-secondary", theme.secondary);
+      }
+
       setSuccess("Branding settings saved successfully!");
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
@@ -94,7 +105,6 @@ export default function ContentManagement() {
     }
   };
 
-  // Upload new ad material
   const handleUploadMaterial = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -116,7 +126,6 @@ export default function ContentManagement() {
     }
   };
 
-  // Toggle archive — no deletion per adviser requirement
   const toggleArchive = async (material) => {
     const newStatus = material.status === "Active" ? "Archived" : "Active";
     try {
@@ -129,7 +138,6 @@ export default function ContentManagement() {
     }
   };
 
-  // Rename material
   const handleRename = async (material) => {
     if (!renameValue.trim()) return;
     try {
@@ -163,7 +171,13 @@ export default function ContentManagement() {
           <div>
             <label className="block text-sm font-medium text-[#2A2B30] mb-2">Logo Upload</label>
             <div className="border-2 border-dashed border-[#E0E4E8] rounded-lg p-6 text-center hover:border-[#2E9E8F] transition-colors">
-              <input type="file" accept="image/jpeg,image/png" onChange={handleLogoUpload} className="hidden" id="logo-upload" />
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                onChange={handleLogoUpload}
+                className="hidden"
+                id="logo-upload"
+              />
               <label htmlFor="logo-upload" className="cursor-pointer">
                 {logoPreview ? (
                   <div>
@@ -221,7 +235,13 @@ export default function ContentManagement() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-[#2A2B30]">Advertisement Materials</h2>
           <div>
-            <input type="file" accept="image/jpeg,image/png" onChange={handleUploadMaterial} className="hidden" id="material-upload" />
+            <input
+              type="file"
+              accept="image/jpeg,image/png"
+              onChange={handleUploadMaterial}
+              className="hidden"
+              id="material-upload"
+            />
             <label htmlFor="material-upload">
               <Button as="span" className="cursor-pointer">
                 <Upload className="w-4 h-4 mr-2" />
@@ -238,11 +258,18 @@ export default function ContentManagement() {
         {fetchLoading ? (
           <div className="text-center py-8 text-[#6B7280] text-sm">Loading materials...</div>
         ) : materials.length === 0 ? (
-          <div className="text-center py-8 text-[#6B7280] text-sm">No materials yet. Upload your first ad material above.</div>
+          <div className="text-center py-8 text-[#6B7280] text-sm">
+            No materials yet. Upload your first ad material above.
+          </div>
         ) : (
           <div className="grid grid-cols-4 gap-4 mt-6">
             {materials.map((material) => (
-              <div key={material.id} className={`border border-[#E0E4E8] rounded-lg overflow-hidden ${material.status === "Archived" ? "opacity-60" : ""}`}>
+              <div
+                key={material.id}
+                className={`border border-[#E0E4E8] rounded-lg overflow-hidden ${
+                  material.status === "Archived" ? "opacity-60" : ""
+                }`}
+              >
                 <div className="aspect-video bg-[#F4F6F8] flex items-center justify-center border-b border-[#E0E4E8] relative">
                   <span className="text-4xl">📢</span>
                   {material.status === "Archived" && (
@@ -262,8 +289,18 @@ export default function ContentManagement() {
                         autoFocus
                       />
                       <div className="flex gap-1">
-                        <button onClick={() => handleRename(material)} className="flex-1 text-xs py-1 bg-[#2E9E8F] text-white rounded">Save</button>
-                        <button onClick={() => setRenamingId(null)} className="flex-1 text-xs py-1 border border-[#E0E4E8] rounded text-[#6B7280]">Cancel</button>
+                        <button
+                          onClick={() => handleRename(material)}
+                          className="flex-1 text-xs py-1 bg-[#2E9E8F] text-white rounded"
+                        >
+                          Save
+                        </button>
+                        <button
+                          onClick={() => setRenamingId(null)}
+                          className="flex-1 text-xs py-1 border border-[#E0E4E8] rounded text-[#6B7280]"
+                        >
+                          Cancel
+                        </button>
                       </div>
                     </div>
                   ) : (

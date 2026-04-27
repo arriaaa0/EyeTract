@@ -30,7 +30,7 @@ export default function Login() {
   return (
     <div
       className="min-h-screen flex items-center justify-center"
-      style={{ background: "linear-gradient(135deg, #1A2C3D 0%, #2A3F54 100%)" }}
+      style={{ background: "linear-gradient(135deg, #19475F 0%, #2A3F54 100%)" }}
     >
       <div className="w-full max-w-md">
         <div className="bg-white rounded-xl shadow-2xl p-8">
@@ -38,7 +38,7 @@ export default function Login() {
           <div className="text-center mb-8">
             <div className="flex items-center justify-center gap-2 mb-2">
               <Eye className="w-8 h-8" style={{ color: "#2E9E8F" }} />
-              <h1 className="text-3xl font-bold" style={{ color: "#1A2C3D" }}>
+              <h1 className="text-3xl font-bold" style={{ color: "#19475F" }}>
                 EyeTract
               </h1>
             </div>

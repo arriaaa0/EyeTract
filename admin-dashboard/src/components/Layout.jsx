@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
 import { auth } from "../firebase";
+import { useAuth } from "../hooks/useAuth";
 import {
   LayoutDashboard,
   GitCompare,
@@ -13,28 +14,33 @@ import {
   X,
 } from "lucide-react";
 
-const navItems = [
-  { to: "/sessions", icon: LayoutDashboard, label: "Sessions" },
-  { to: "/comparison", icon: GitCompare, label: "Comparison" },
-  { to: "/accounts", icon: Users, label: "Accounts" },
-  { to: "/content", icon: Settings, label: "Content" },
-];
-
 export default function Layout({ children }) {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
+  const { userRole } = useAuth();
 
   const handleLogout = async () => {
     await signOut(auth);
     navigate("/");
   };
 
+  const navItems = [
+    { to: "/sessions", icon: LayoutDashboard, label: "Sessions" },
+    { to: "/comparison", icon: GitCompare, label: "Comparison" },
+    ...(["Super Admin", "IT Admin"].includes(userRole)
+      ? [
+          { to: "/accounts", icon: Users, label: "Accounts" },
+          { to: "/content", icon: Settings, label: "Content" },
+        ]
+      : []),
+  ];
+
   return (
     <div className="min-h-screen flex bg-gray-50">
-      
+
       {/* Sidebar */}
       <aside
-        className={`flex flex-col bg-[#1A2C3D] text-white transition-all duration-300 ${
+        className={`flex flex-col bg-[#19475F] text-white transition-all duration-300 ${
           collapsed ? "w-16" : "w-56"
         }`}
       >
