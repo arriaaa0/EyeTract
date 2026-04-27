@@ -1,0 +1,45 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../firebase";
+
+const themeMap = {
+  default: { sidebar: "#19475F", active: "#2E9E8F" },
+  coral: { sidebar: "#7B2D2D", active: "#FF6B6B" },
+  purple: { sidebar: "#4A235A", active: "#9B59B6" },
+};
+
+const ThemeContext = createContext();
+
+export function ThemeProvider({ children }) {
+  const [theme, setTheme] = useState(themeMap.default);
+  const [themeLoaded, setThemeLoaded] = useState(false);
+
+  useEffect(() => {
+    const fetchTheme = async () => {
+      try {
+        const docSnap = await getDoc(doc(db, "settings", "branding"));
+        if (docSnap.exists()) {
+          const saved = docSnap.data().theme;
+          if (saved && themeMap[saved]) {
+            setTheme(themeMap[saved]);
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load theme:", err);
+      } finally {
+        setThemeLoaded(true);
+      }
+    };
+    fetchTheme();
+  }, []);
+
+  return (
+    <ThemeContext.Provider value={{ theme, setTheme, themeMap, themeLoaded }}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}

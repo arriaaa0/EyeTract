@@ -9,6 +9,7 @@ import {
   addDoc,
 } from "firebase/firestore";
 import { db } from "../firebase";
+import { useTheme } from "../context/ThemeContext";
 import { Button } from "../components/Button";
 import { StatusBadge } from "../components/StatusBadge";
 import { Alert } from "../components/Alert";
@@ -29,6 +30,7 @@ export default function ContentManagement() {
   const [fetchLoading, setFetchLoading] = useState(true);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
+  const { setTheme, themeMap } = useTheme();
 
   const fetchMaterials = async () => {
     setFetchLoading(true);
@@ -47,14 +49,7 @@ export default function ContentManagement() {
       const snapshot = await getDocs(collection(db, "settings"));
       snapshot.docs.forEach((d) => {
         const data = d.data();
-        if (data.theme) {
-          setSelectedTheme(data.theme);
-          const theme = themes.find((t) => t.id === data.theme);
-          if (theme) {
-            document.documentElement.style.setProperty("--color-primary", theme.primary);
-            document.documentElement.style.setProperty("--color-secondary", theme.secondary);
-          }
-        }
+        if (data.theme) setSelectedTheme(data.theme);
         if (data.logo) setLogoPreview(data.logo);
       });
     } catch (err) {
@@ -89,11 +84,9 @@ export default function ContentManagement() {
         updatedAt: new Date().toISOString(),
       });
 
-      // Apply theme colors to the actual UI immediately
-      const theme = themes.find((t) => t.id === selectedTheme);
-      if (theme) {
-        document.documentElement.style.setProperty("--color-primary", theme.primary);
-        document.documentElement.style.setProperty("--color-secondary", theme.secondary);
+      // Update global theme instantly — no refresh needed
+      if (themeMap[selectedTheme]) {
+        setTheme(themeMap[selectedTheme]);
       }
 
       setSuccess("Branding settings saved successfully!");

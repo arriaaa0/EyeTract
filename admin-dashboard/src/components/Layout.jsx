@@ -1,10 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
 import { auth } from "../firebase";
-import { db } from "../firebase";
 import { useAuth } from "../hooks/useAuth";
-import { doc, getDoc } from "firebase/firestore";
+import { useTheme } from "../context/ThemeContext";
 import {
   LayoutDashboard,
   GitCompare,
@@ -16,34 +15,11 @@ import {
   X,
 } from "lucide-react";
 
-const themeMap = {
-  default: { sidebar: "#1A237E", active: "#2E9E8F" },
-  coral: { sidebar: "#7B2D2D", active: "#FF6B6B" },
-  purple: { sidebar: "#4A235A", active: "#9B59B6" },
-};
-
 export default function Layout({ children }) {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const { userRole } = useAuth();
-  const [theme, setTheme] = useState(themeMap.default);
-
-  useEffect(() => {
-    const fetchTheme = async () => {
-      try {
-        const docSnap = await getDoc(doc(db, "settings", "branding"));
-        if (docSnap.exists()) {
-          const saved = docSnap.data().theme;
-          if (saved && themeMap[saved]) {
-            setTheme(themeMap[saved]);
-          }
-        }
-      } catch (err) {
-        console.error("Failed to load theme:", err);
-      }
-    };
-    fetchTheme();
-  }, []);
+  const { theme } = useTheme();
 
   const handleLogout = async () => {
     await signOut(auth);
