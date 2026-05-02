@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Search, Filter, Users, BarChart3, Image } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { MetricCard } from "../components/MetricCard";
 import { StatusBadge } from "../components/StatusBadge";
@@ -16,22 +16,24 @@ export default function SessionList() {
   const [filterGroup, setFilterGroup] = useState("All");
   const [showFilters, setShowFilters] = useState(false);
 
-  const fetchSessions = async () => {
-    setLoading(true);
-    try {
-      const q = query(collection(db, "sessions"), orderBy("date", "desc"));
-      const snapshot = await getDocs(q);
-      const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-      setSessions(data);
-    } catch (err) {
-      console.error("Failed to fetch sessions:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchSessions();
+    // onSnapshot listens for real-time updates — no refresh needed when mobile app syncs
+    const q = query(collection(db, "sessions"), orderBy("date", "desc"));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        setSessions(data);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("Failed to fetch sessions:", err);
+        setLoading(false);
+      }
+    );
+
+    // Cleanup listener when component unmounts
+    return () => unsubscribe();
   }, []);
 
   const advertisements = ["All", ...new Set(sessions.map((s) => s.advertisement))];
@@ -108,7 +110,11 @@ export default function SessionList() {
                 </select>
               </div>
               <div className="flex items-end">
-                <Button variant="outline" onClick={() => { setFilterAd("All"); setFilterGroup("All"); setSearchQuery(""); }}>
+                <Button variant="outline" onClick={() => {
+                  setFilterAd("All");
+                  setFilterGroup("All");
+                  setSearchQuery("");
+                }}>
                   Clear Filters
                 </Button>
               </div>
@@ -148,12 +154,16 @@ export default function SessionList() {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-[#2A2B30]">{session.date}</td>
                     <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.advertisement}</td>
-                    <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.group}</td>
+                    <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.group || "N/A"}</td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <StatusBadge status={session.status} />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <Button variant="outline" className="text-sm" onClick={() => navigate(`/sessions/${session.id}`)}>
+                      <Button
+                        variant="outline"
+                        className="text-sm"
+                        onClick={() => navigate(`/sessions/${session.id}`)}
+                      >
                         View
                       </Button>
                     </td>
@@ -175,4 +185,4 @@ export default function SessionList() {
       </div>
     </div>
   );
-}
+} 

@@ -4,6 +4,7 @@ import { signOut } from "firebase/auth";
 import { auth } from "../firebase";
 import { useAuth } from "../hooks/useAuth";
 import { useTheme } from "../context/ThemeContext";
+import { useIdleTimeout } from "../hooks/useIdleTimeout";
 import {
   LayoutDashboard,
   GitCompare,
@@ -18,10 +19,17 @@ import {
 export default function Layout({ children }) {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const { userRole } = useAuth();
-  const { theme } = useTheme();
+const { theme, logo } = useTheme();
 
-  const handleLogout = async () => {
+// Auto logout after 30 minutes of inactivity — R.A. 10173 compliance
+useIdleTimeout(async () => {
+  await signOut(auth);
+  navigate("/");
+}, 30);
+
+const handleLogout = async () => {
     await signOut(auth);
     navigate("/");
   };
@@ -49,7 +57,15 @@ export default function Layout({ children }) {
       >
         {/* Logo */}
         <div className="flex items-center gap-2 px-4 py-5 border-b border-white/10">
-          <Eye className="w-6 h-6 flex-shrink-0" style={{ color: theme.active }} />
+          {logo ? (
+            <img
+              src={logo}
+              alt="EyeTract Logo"
+              className="w-6 h-6 object-contain flex-shrink-0"
+            />
+          ) : (
+            <Eye className="w-6 h-6 flex-shrink-0" style={{ color: theme.active }} />
+          )}
           {!collapsed && (
             <span className="text-lg font-bold tracking-wide">EyeTract</span>
           )}
@@ -94,7 +110,7 @@ export default function Layout({ children }) {
             )}
           </button>
           <button
-            onClick={handleLogout}
+            onClick={() => setShowLogoutConfirm(true)}
             className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-white/70 hover:bg-white/10 hover:text-white w-full transition-colors"
           >
             <LogOut className="w-5 h-5 flex-shrink-0" />
@@ -107,6 +123,34 @@ export default function Layout({ children }) {
       <main className="flex-1 overflow-auto">
         {children}
       </main>
+
+      {/* Logout confirmation modal */}
+      {showLogoutConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm">
+            <h2 className="text-lg font-semibold text-[#2A2B30] mb-2">
+              Log out of EyeTract?
+            </h2>
+            <p className="text-sm text-[#6B7280] mb-6">
+              You will be returned to the login screen.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={handleLogout}
+                className="flex-1 py-2 bg-[#EF4444] text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors"
+              >
+                Log out
+              </button>
+              <button
+                onClick={() => setShowLogoutConfirm(false)}
+                className="flex-1 py-2 border border-[#E0E4E8] text-[#2A2B30] rounded-lg text-sm font-medium hover:bg-[#F4F6F8] transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

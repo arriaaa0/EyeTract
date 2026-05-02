@@ -13,15 +13,19 @@ const ThemeContext = createContext();
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(themeMap.default);
   const [themeLoaded, setThemeLoaded] = useState(false);
+  const [logo, setLogo] = useState(null);
 
   useEffect(() => {
     const fetchTheme = async () => {
       try {
         const docSnap = await getDoc(doc(db, "settings", "branding"));
         if (docSnap.exists()) {
-          const saved = docSnap.data().theme;
-          if (saved && themeMap[saved]) {
-            setTheme(themeMap[saved]);
+          const data = docSnap.data();
+          if (data.theme && themeMap[data.theme]) {
+            setTheme(themeMap[data.theme]);
+          }
+          if (data.logo) {
+            setLogo(data.logo);
           }
         }
       } catch (err) {
@@ -34,7 +38,7 @@ export function ThemeProvider({ children }) {
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, themeMap, themeLoaded }}>
+    <ThemeContext.Provider value={{ theme, setTheme, themeMap, themeLoaded, logo, setLogo }}>
       {children}
     </ThemeContext.Provider>
   );

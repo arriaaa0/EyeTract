@@ -1,39 +1,100 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { db } from "../firebase";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
 import { HeatmapLegend } from "../components/HeatmapLegend";
-import { mockSessions } from "../data/mockData";
 
 export default function Comparison() {
   const navigate = useNavigate();
-  const [selectedIds, setSelectedIds] = useState(["1", "2"]);
+  const [sessions, setSessions] = useState([]);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [viewMode, setViewMode] = useState("side-by-side");
   const [filterAd, setFilterAd] = useState("All");
   const [filterGroup, setFilterGroup] = useState("All");
-  const [viewMode, setViewMode] = useState("side-by-side");
+  const [fetchLoading, setFetchLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const advertisements = ["All", ...new Set(mockSessions.map((s) => s.advertisement))];
-  const groups = ["All", ...new Set(mockSessions.map((s) => s.group))];
+  useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const q = query(collection(db, "sessions"), orderBy("date", "desc"));
+        const snapshot = await getDocs(q);
+        const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        setSessions(data);
+        if (data.length >= 2) {
+          setSelectedIds([data[0].id, data[1].id]);
+        } else if (data.length === 1) {
+          setSelectedIds([data[0].id]);
+        }
+      } catch (err) {
+        console.error("Failed to fetch sessions:", err);
+        setError("Failed to load sessions. Please refresh and try again.");
+      } finally {
+        setFetchLoading(false);
+      }
+    };
+    fetchSessions();
+  }, []);
 
-  const availableSessions = mockSessions.filter((s) => {
+  const advertisements = ["All", ...new Set(sessions.map((s) => s.advertisement))];
+  const groups = ["All", ...new Set(sessions.map((s) => s.group))];
+
+  const availableSessions = sessions.filter((s) => {
     const matchAd = filterAd === "All" || s.advertisement === filterAd;
     const matchGroup = filterGroup === "All" || s.group === filterGroup;
     return matchAd && matchGroup;
   });
 
-  const sessions = availableSessions.filter((s) => selectedIds.includes(s.id));
-  const hasMixedAds = new Set(sessions.map((s) => s.advertisement)).size > 1;
+  const selectedSessions = availableSessions.filter((s) => selectedIds.includes(s.id));
+  const adSet = new Set(selectedSessions.map((s) => s.advertisement));
+  const hasMixedAds = adSet.size > 1;
 
   const zones = ["Top area", "Center", "Logo area", "Bottom-right"];
-  const aggregatedMetrics = zones.map((zone) => {
-    const relevant = sessions.map((s) => s.aoiMetrics.find((m) => m.zone === zone));
-    const avgAttention = Math.round(relevant.reduce((sum, m) => sum + (m?.attentionPercent || 0), 0) / sessions.length);
-    const avgDwell = (relevant.reduce((sum, m) => sum + (m?.dwellTime || 0), 0) / sessions.length).toFixed(1);
-    return { zone, avgAttention, avgDwell, sessionsIncluded: sessions.length };
-  });
+  const aggregatedMetrics =
+    selectedSessions.length > 0
+      ? zones.map((zone) => {
+          const relevant = selectedSessions.map((s) =>
+            s.aoiMetrics?.find((m) => m.zone === zone)
+          );
+          const avgAttention = Math.round(
+            relevant.reduce((sum, m) => sum + (m?.attentionPercent || 0), 0) /
+              selectedSessions.length
+          );
+          const avgDwell = (
+            relevant.reduce((sum, m) => sum + (m?.dwellTime || 0), 0) /
+            selectedSessions.length
+          ).toFixed(1);
+          return {
+            zone,
+            avgAttention,
+            avgDwell,
+            sessionsIncluded: selectedSessions.length,
+          };
+        })
+      : [];
 
-  const topZone = aggregatedMetrics.reduce((max, m) => m.avgAttention > max.avgAttention ? m : max, aggregatedMetrics[0]);
+  const topZone =
+    aggregatedMetrics.length > 0
+      ? aggregatedMetrics.reduce(
+          (max, m) => (m.avgAttention > max.avgAttention ? m : max),
+          aggregatedMetrics[0]
+        )
+      : null;
+
+  const handleSelect = (e) => {
+    setSelectedIds(Array.from(e.target.selectedOptions, (o) => o.value));
+  };
+
+  if (fetchLoading) {
+    return (
+      <div className="p-8 text-center text-[#6B7280] text-sm">
+        Loading sessions...
+      </div>
+    );
+  }
 
   return (
     <div className="p-6">
@@ -42,20 +103,28 @@ export default function Comparison() {
         Back to Sessions
       </Button>
 
+      {error && <Alert type="error">{error}</Alert>}
+
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">Multi-Session Comparison</h1>
-        <p className="text-[#6B7280]">Compare visual attention patterns across multiple participants</p>
+        <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">
+          Multi-Session Comparison
+        </h1>
+        <p className="text-[#6B7280]">
+          Compare visual attention patterns across multiple participants
+        </p>
       </div>
 
       {/* Controls */}
       <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6 mb-6">
         <div className="grid grid-cols-3 gap-4 mb-4">
           <div>
-            <label className="block text-sm font-medium text-[#2A2B30] mb-2">Select Sessions</label>
+            <label className="block text-sm font-medium text-[#2A2B30] mb-2">
+              Select Sessions
+            </label>
             <select
               multiple
               value={selectedIds}
-              onChange={(e) => setSelectedIds(Array.from(e.target.selectedOptions, (o) => o.value))}
+              onChange={handleSelect}
               className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
               size={5}
             >
@@ -68,7 +137,9 @@ export default function Comparison() {
             <p className="text-xs text-[#6B7280] mt-1">Hold Ctrl to select multiple</p>
           </div>
           <div>
-            <label className="block text-sm font-medium text-[#2A2B30] mb-2">Filter by Advertisement</label>
+            <label className="block text-sm font-medium text-[#2A2B30] mb-2">
+              Filter by Advertisement
+            </label>
             <select
               value={filterAd}
               onChange={(e) => { setFilterAd(e.target.value); setSelectedIds([]); }}
@@ -80,7 +151,9 @@ export default function Comparison() {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-[#2A2B30] mb-2">Filter by Group</label>
+            <label className="block text-sm font-medium text-[#2A2B30] mb-2">
+              Filter by Group
+            </label>
             <select
               value={filterGroup}
               onChange={(e) => { setFilterGroup(e.target.value); setSelectedIds([]); }}
@@ -95,6 +168,11 @@ export default function Comparison() {
         {hasMixedAds && (
           <Alert type="warning">
             Mixed advertisement materials selected. Comparison is only valid for the same ad material.
+          </Alert>
+        )}
+        {sessions.length === 0 && (
+          <Alert type="info">
+            No sessions available yet. Sessions will appear here once the mobile app syncs data to Firebase.
           </Alert>
         )}
       </div>
@@ -120,17 +198,34 @@ export default function Comparison() {
           </div>
         </div>
 
-        {viewMode === "side-by-side" ? (
+        {selectedSessions.length === 0 ? (
+          <div className="text-center py-12 text-[#6B7280] text-sm">
+            Select at least one session from the list above to view the attention map.
+          </div>
+        ) : viewMode === "side-by-side" ? (
           <div className="grid grid-cols-2 gap-6">
-            {sessions.slice(0, 2).map((session) => (
+            {selectedSessions.slice(0, 2).map((session) => (
               <div key={session.id}>
                 <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] mb-2">
-                  <div className="absolute inset-0" style={{
-                    background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
-                  }} />
+                  {session.heatmapUrl ? (
+                    <img
+                      src={session.heatmapUrl}
+                      alt="Heatmap"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background:
+                          "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
+                      }}
+                    />
+                  )}
                 </div>
                 <p className="text-center text-sm text-[#6B7280]">
-                  <span className="font-mono">{session.participantCode}</span> • {session.date}
+                  <span className="font-mono">{session.participantCode}</span> •{" "}
+                  {session.date}
                 </p>
               </div>
             ))}
@@ -138,15 +233,20 @@ export default function Comparison() {
         ) : (
           <div className="max-w-2xl mx-auto">
             <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] mb-2">
-              <div className="absolute inset-0" style={{
-                background: "radial-gradient(ellipse at center, rgba(239,68,68,0.8) 0%, rgba(251,191,36,0.6) 25%, rgba(34,197,94,0.4) 50%, rgba(59,130,246,0.3) 75%, transparent 100%)",
-              }} />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    "radial-gradient(ellipse at center, rgba(239,68,68,0.8) 0%, rgba(251,191,36,0.6) 25%, rgba(34,197,94,0.4) 50%, rgba(59,130,246,0.3) 75%, transparent 100%)",
+                }}
+              />
             </div>
             <p className="text-center text-sm text-[#6B7280]">
-              Combined overlay of {sessions.length} sessions
+              Combined overlay of {selectedSessions.length} sessions
             </p>
           </div>
         )}
+
         <div className="max-w-2xl mx-auto mt-4">
           <HeatmapLegend />
         </div>
@@ -154,41 +254,81 @@ export default function Comparison() {
 
       {/* Aggregated Summary */}
       <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6 mb-6">
-        <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">Aggregated Attention Summary</h2>
-        {topZone && (
-          <div className="mb-6 p-4 rounded-lg" style={{ backgroundColor: "rgba(46,158,143,0.05)" }}>
+        <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">
+          Aggregated Attention Summary
+        </h2>
+        {topZone && selectedSessions.length > 0 && (
+          <div
+            className="mb-6 p-4 rounded-lg"
+            style={{ backgroundColor: "rgba(46,158,143,0.05)" }}
+          >
             <p className="text-sm text-[#2A2B30]">
-              <strong>Key Insight:</strong> Across {sessions.length} sessions, the {topZone.zone.toLowerCase()} captured the highest average attention at {topZone.avgAttention}%.
+              <strong>Key Insight:</strong> Across {selectedSessions.length} sessions, the{" "}
+              {topZone.zone.toLowerCase()} captured the highest average attention at{" "}
+              {topZone.avgAttention}%.
             </p>
           </div>
         )}
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Zone</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Avg. Attention %</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Avg. Dwell Time (sec)</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Sessions Included</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E0E4E8]">
-              {aggregatedMetrics.map((metric, idx) => (
-                <tr key={idx}>
-                  <td className="px-4 py-3 text-sm text-[#2A2B30]">{metric.zone}</td>
-                  <td className="px-4 py-3 text-sm font-medium text-[#2A2B30]">{metric.avgAttention}%</td>
-                  <td className="px-4 py-3 text-sm font-mono text-[#2A2B30]">{metric.avgDwell}s</td>
-                  <td className="px-4 py-3 text-sm text-[#6B7280]">{metric.sessionsIncluded}</td>
+        {aggregatedMetrics.length === 0 ? (
+          <p className="text-sm text-[#6B7280] text-center py-4">
+            Select sessions above to view aggregated metrics.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
+                <tr>
+                  {["Zone", "Avg. Attention %", "Avg. Dwell Time (sec)", "Sessions Included"].map(
+                    (h) => (
+                      <th
+                        key={h}
+                        className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase"
+                      >
+                        {h}
+                      </th>
+                    )
+                  )}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-[#E0E4E8]">
+                {aggregatedMetrics.map((metric, idx) => (
+                  <tr key={idx}>
+                    <td className="px-4 py-3 text-sm text-[#2A2B30]">{metric.zone}</td>
+                    <td className="px-4 py-3 text-sm font-medium text-[#2A2B30]">
+                      {metric.avgAttention}%
+                    </td>
+                    <td className="px-4 py-3 text-sm font-mono text-[#2A2B30]">
+                      {metric.avgDwell}s
+                    </td>
+                    <td className="px-4 py-3 text-sm text-[#6B7280]">
+                      {metric.sessionsIncluded}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="flex gap-3">
-        <Button className="flex-1">Generate Aggregated Report</Button>
-        <Button variant="outline" className="flex-1" onClick={() => navigate("/export")}>Export</Button>
+        <Button
+          className="flex-1"
+          onClick={() => {
+            if (selectedSessions.length === 0) return;
+            navigate("/export");
+          }}
+          disabled={selectedSessions.length === 0}
+        >
+          Generate Aggregated Report
+        </Button>
+        <Button
+          variant="outline"
+          className="flex-1"
+          onClick={() => navigate("/export")}
+        >
+          Export
+        </Button>
       </div>
     </div>
   );

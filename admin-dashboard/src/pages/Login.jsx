@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { signInWithEmailAndPassword } from "firebase/auth";
-import { auth } from "../firebase";
+import { doc, setDoc, getDoc } from "firebase/firestore";
+import { auth, db } from "../firebase";
 import { Button } from "../components/Button";
 
 export default function Login() {
@@ -10,18 +11,48 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    setError(false);
+    setError("");
     setLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, email, password);
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const uid = userCredential.user.uid;
+
+      // Update lastLogin timestamp in Firestore
+      const userRef = doc(db, "users", uid);
+      const userSnap = await getDoc(userRef);
+      if (userSnap.exists()) {
+        await setDoc(userRef, {
+          ...userSnap.data(),
+          lastLogin: new Date().toLocaleString("en-PH", {
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        });
+      }
+
       navigate("/sessions");
     } catch (err) {
-      setError(true);
+      if (
+        err.code === "auth/user-not-found" ||
+        err.code === "auth/wrong-password" ||
+        err.code === "auth/invalid-credential"
+      ) {
+        setError("Invalid email or password. Please try again.");
+      } else if (err.code === "auth/too-many-requests") {
+        setError("Too many failed attempts. Please try again later.");
+      } else if (err.code === "auth/network-request-failed") {
+        setError("Network error. Please check your internet connection.");
+      } else {
+        setError("Login failed. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -30,11 +61,10 @@ export default function Login() {
   return (
     <div
       className="min-h-screen flex items-center justify-center"
-      style={{ background: "linear-gradient(135deg, #19475F 0%, #2A3F54 100%)" }}
+      style={{ background: "linear-gradient(135deg, #19475F 0%, #283593 100%)" }}
     >
       <div className="w-full max-w-md">
         <div className="bg-white rounded-xl shadow-2xl p-8">
-
           <div className="text-center mb-8">
             <div className="flex items-center justify-center gap-2 mb-2">
               <Eye className="w-8 h-8" style={{ color: "#2E9E8F" }} />
@@ -47,7 +77,7 @@ export default function Login() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleLogin} className="space-y-5">
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-[#2A2B30] mb-2">
                 Email address
@@ -56,7 +86,7 @@ export default function Login() {
                 id="email"
                 type="email"
                 value={email}
-                onChange={(e) => { setEmail(e.target.value); setError(false); }}
+                onChange={(e) => { setEmail(e.target.value); setError(""); }}
                 className="w-full px-4 py-2.5 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] focus:border-transparent bg-[#F4F6F8]"
                 placeholder="your.email@adtmr.com"
                 required
@@ -72,7 +102,7 @@ export default function Login() {
                   id="password"
                   type={showPassword ? "text" : "password"}
                   value={password}
-                  onChange={(e) => { setPassword(e.target.value); setError(false); }}
+                  onChange={(e) => { setPassword(e.target.value); setError(""); }}
                   className="w-full px-4 py-2.5 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] focus:border-transparent bg-[#F4F6F8] pr-10"
                   placeholder="••••••••"
                   required
@@ -87,15 +117,13 @@ export default function Login() {
               </div>
             </div>
 
+            {error && (
+              <p className="text-[#EF4444] text-sm text-center">{error}</p>
+            )}
+
             <Button type="submit" disabled={loading} className="w-full">
               {loading ? "Signing in..." : "Sign In"}
             </Button>
-
-            {error && (
-              <p className="text-[#EF4444] text-sm text-center">
-                Incorrect credentials or unauthorized account.
-              </p>
-            )}
           </form>
 
           <p className="mt-6 text-xs text-[#6B7280] text-center">

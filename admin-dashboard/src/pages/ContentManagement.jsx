@@ -30,7 +30,7 @@ export default function ContentManagement() {
   const [fetchLoading, setFetchLoading] = useState(true);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
-  const { setTheme, themeMap } = useTheme();
+  const { setTheme, themeMap, setLogo } = useTheme();
 
   const fetchMaterials = async () => {
     setFetchLoading(true);
@@ -84,10 +84,13 @@ export default function ContentManagement() {
         updatedAt: new Date().toISOString(),
       });
 
-      // Update global theme instantly — no refresh needed
+      // Update global theme instantly
       if (themeMap[selectedTheme]) {
         setTheme(themeMap[selectedTheme]);
       }
+
+      // Update logo globally
+      setLogo(logoPreview || null);
 
       setSuccess("Branding settings saved successfully!");
       setTimeout(() => setSuccess(""), 3000);
@@ -149,7 +152,9 @@ export default function ContentManagement() {
     <div className="p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">Content Management</h1>
-        <p className="text-[#6B7280]">Update system-wide visual settings and advertisement content</p>
+        <p className="text-[#6B7280]">
+          Update system-wide visual settings and advertisement content
+        </p>
       </div>
 
       {error && <Alert type="error">{error}</Alert>}
@@ -174,7 +179,11 @@ export default function ContentManagement() {
               <label htmlFor="logo-upload" className="cursor-pointer">
                 {logoPreview ? (
                   <div>
-                    <img src={logoPreview} alt="Logo preview" className="max-h-24 mx-auto mb-2" />
+                    <img
+                      src={logoPreview}
+                      alt="Logo preview"
+                      className="max-h-24 mx-auto mb-2"
+                    />
                     <p className="text-sm text-[#6B7280]">Click to change</p>
                   </div>
                 ) : (
@@ -189,7 +198,9 @@ export default function ContentManagement() {
 
           {/* Theme Selector */}
           <div>
-            <label className="block text-sm font-medium text-[#2A2B30] mb-2">Theme / Color Scheme</label>
+            <label className="block text-sm font-medium text-[#2A2B30] mb-2">
+              Theme / Color Scheme
+            </label>
             <div className="space-y-3">
               {themes.map((theme) => (
                 <button
@@ -202,8 +213,14 @@ export default function ContentManagement() {
                   }`}
                 >
                   <div className="flex gap-1">
-                    <div className="w-6 h-6 rounded" style={{ backgroundColor: theme.primary }} />
-                    <div className="w-6 h-6 rounded" style={{ backgroundColor: theme.secondary }} />
+                    <div
+                      className="w-6 h-6 rounded"
+                      style={{ backgroundColor: theme.primary }}
+                    />
+                    <div
+                      className="w-6 h-6 rounded"
+                      style={{ backgroundColor: theme.secondary }}
+                    />
                   </div>
                   <span className="text-sm font-medium text-[#2A2B30]">{theme.name}</span>
                 </button>
@@ -234,22 +251,24 @@ export default function ContentManagement() {
               onChange={handleUploadMaterial}
               className="hidden"
               id="material-upload"
+              key={materials.length}
             />
-            <label htmlFor="material-upload">
-              <Button as="span" className="cursor-pointer">
-                <Upload className="w-4 h-4 mr-2" />
-                Upload New Material
-              </Button>
-            </label>
+            <Button onClick={() => document.getElementById("material-upload").click()}>
+              <Upload className="w-4 h-4 mr-2" />
+              Upload New Material
+            </Button>
           </div>
         </div>
 
         <Alert type="warning">
-          Archived materials remain visible to preserve session records. No test data is deleted per data integrity requirements.
+          Archived materials remain visible to preserve session records. No test data
+          is deleted per data integrity requirements.
         </Alert>
 
         {fetchLoading ? (
-          <div className="text-center py-8 text-[#6B7280] text-sm">Loading materials...</div>
+          <div className="text-center py-8 text-[#6B7280] text-sm">
+            Loading materials...
+          </div>
         ) : materials.length === 0 ? (
           <div className="text-center py-8 text-[#6B7280] text-sm">
             No materials yet. Upload your first ad material above.
@@ -297,12 +316,17 @@ export default function ContentManagement() {
                       </div>
                     </div>
                   ) : (
-                    <p className="text-sm font-medium text-[#2A2B30] mb-1 truncate">{material.name}</p>
+                    <p className="text-sm font-medium text-[#2A2B30] mb-1 truncate">
+                      {material.name}
+                    </p>
                   )}
                   <p className="text-xs text-[#6B7280] mb-3">{material.dateUploaded}</p>
                   <div className="flex gap-2">
                     <button
-                      onClick={() => { setRenamingId(material.id); setRenameValue(material.name); }}
+                      onClick={() => {
+                        setRenamingId(material.id);
+                        setRenameValue(material.name);
+                      }}
                       className="flex-1 text-xs px-2 py-1.5 rounded border border-[#E0E4E8] text-[#2E9E8F] hover:bg-[#F4F6F8] flex items-center justify-center gap-1"
                     >
                       <Edit className="w-3 h-3" /> Rename

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, ChevronDown } from "lucide-react";
+import { Plus, ChevronDown, Search } from "lucide-react";
 import {
   collection,
   getDocs,
@@ -7,14 +7,24 @@ import {
   setDoc,
   updateDoc,
 } from "firebase/firestore";
-import {
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-} from "firebase/auth";
-import { db, auth } from "../firebase";
+import { initializeApp } from "firebase/app";
+import { getAuth, createUserWithEmailAndPassword, sendPasswordResetEmail } from "firebase/auth";
+import { db } from "../firebase";
 import { Button } from "../components/Button";
 import { StatusBadge } from "../components/StatusBadge";
 import { Alert } from "../components/Alert";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAabgUKhXFPJ9emUsZEKrgrCm7OY-pEo8k",
+  authDomain: "eyetract.firebaseapp.com",
+  projectId: "eyetract",
+  storageBucket: "eyetract.firebasestorage.app",
+  messagingSenderId: "90438602581",
+  appId: "1:90438602581:web:1a43cffe7e00751e53e9dc"
+};
+
+const secondaryApp = initializeApp(firebaseConfig, "secondary");
+const secondaryAuth = getAuth(secondaryApp);
 
 export default function AccountManagement() {
   const [accounts, setAccounts] = useState([]);
@@ -25,8 +35,8 @@ export default function AccountManagement() {
   const [fetchLoading, setFetchLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
-  // Fetch accounts from Firestore
   const fetchAccounts = async () => {
     setFetchLoading(true);
     try {
@@ -44,22 +54,19 @@ export default function AccountManagement() {
     fetchAccounts();
   }, []);
 
-  // Create new account in Firebase Auth + Firestore
   const handleAdd = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError("");
     try {
-      // Create Firebase Auth user with temp password
       const tempPassword = "EyeTract@2026!";
       const userCredential = await createUserWithEmailAndPassword(
-        auth,
+        secondaryAuth,
         newAccount.email,
         tempPassword
       );
       const uid = userCredential.user.uid;
-
-      // Save user data to Firestore
+      await secondaryAuth.signOut();
       await setDoc(doc(db, "users", uid), {
         name: newAccount.name,
         email: newAccount.email,
@@ -68,22 +75,26 @@ export default function AccountManagement() {
         lastLogin: "Never",
         createdAt: new Date().toISOString(),
       });
-
-      // Send password reset so user sets their own password
-      await sendPasswordResetEmail(auth, newAccount.email);
-
+      await sendPasswordResetEmail(secondaryAuth, newAccount.email);
       setSuccess(`Account created! A password setup email was sent to ${newAccount.email}.`);
       setNewAccount({ name: "", email: "", role: "Regular User" });
       setShowModal(false);
       fetchAccounts();
     } catch (err) {
-      setError(err.message || "Failed to create account.");
+      if (err.code === "auth/email-already-in-use") {
+        setError("An account with this email already exists.");
+      } else if (err.code === "auth/invalid-email") {
+        setError("Please enter a valid email address.");
+      } else if (err.code === "auth/weak-password") {
+        setError("Password is too weak. Please contact your IT Admin.");
+      } else {
+        setError("Failed to create account. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  // Deactivate / reactivate — no deletion per adviser requirement
   const toggleStatus = async (account) => {
     const newStatus = account.status === "Active" ? "Inactive" : "Active";
     try {
@@ -96,7 +107,6 @@ export default function AccountManagement() {
     }
   };
 
-  // Update role
   const updateRole = async (account, newRole) => {
     try {
       await updateDoc(doc(db, "users", account.id), { role: newRole });
@@ -126,6 +136,17 @@ export default function AccountManagement() {
         Accounts are deactivated only — never deleted. This preserves all session records tied to each researcher per data integrity requirements.
       </Alert>
 
+      <div className="relative mt-4 max-w-sm">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B7280]" />
+        <input
+          type="text"
+          placeholder="Search by name or email..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="w-full pl-9 pr-4 py-2 text-sm border border-[#E0E4E8] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#42B4E6]"
+        />
+      </div>
+
       {error && <Alert type="error">{error}</Alert>}
       {success && <Alert type="success">{success}</Alert>}
 
@@ -143,79 +164,84 @@ export default function AccountManagement() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E0E4E8]">
-                {accounts.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
-                      No accounts found. Add your first account above.
-                    </td>
-                  </tr>
-                ) : (
-                  accounts.map((account) => (
-                    <tr key={account.id} className={account.status === "Inactive" ? "bg-[#F9FAFB]" : ""}>
-                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
-                        {account.name}
-                      </td>
-                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
-                        {account.email}
-                      </td>
-                      <td className="px-6 py-4">
-                        <StatusBadge role={account.role} />
-                      </td>
-                      <td className="px-6 py-4">
-                        <StatusBadge status={account.status} />
-                      </td>
-                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#6B7280]"}`}>
-                        {account.lastLogin}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3 relative">
-                          {/* Edit Role dropdown */}
-                          <div className="relative">
-                            <button
-                              onClick={() => setShowRoleMenu(showRoleMenu === account.id ? null : account.id)}
-                              className="text-[#2E9E8F] hover:text-[#267f72] flex items-center gap-1 text-sm"
-                            >
-                              Edit Role <ChevronDown className="w-4 h-4" />
-                            </button>
-                            {showRoleMenu === account.id && (
-                              <div className="absolute left-0 top-7 bg-white border border-[#E0E4E8] rounded-lg shadow-lg z-10 w-36">
-                                {["Regular User", "Super Admin", "IT Admin"].map((role) => (
-                                  <button
-                                    key={role}
-                                    onClick={() => updateRole(account, role)}
-                                    className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F4F6F8] ${account.role === role ? "text-[#2E9E8F] font-medium" : "text-[#2A2B30]"}`}
-                                  >
-                                    {role}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Deactivate toggle */}
-                          <button
-                            onClick={() => toggleStatus(account)}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                              account.status === "Active" ? "bg-[#22C55E]" : "bg-[#D1D5DB]"
-                            }`}
-                            title={account.status === "Active" ? "Deactivate account" : "Reactivate account"}
-                          >
-                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                              account.status === "Active" ? "translate-x-6" : "translate-x-1"
-                            }`} />
-                          </button>
-                        </div>
+                {(() => {
+                  const filtered = accounts.filter(
+                    (a) =>
+                      a.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                      a.email?.toLowerCase().includes(searchQuery.toLowerCase())
+                  );
+                  return filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
+                        {accounts.length === 0
+                          ? "No accounts found. Add your first account above."
+                          : "No accounts match your search."}
                       </td>
                     </tr>
-                  ))
-                )}
+                  ) : (
+                    filtered.map((account) => (
+                      <tr key={account.id} className={account.status === "Inactive" ? "bg-[#F9FAFB]" : ""}>
+                        <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
+                          {account.name}
+                        </td>
+                        <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
+                          {account.email}
+                        </td>
+                        <td className="px-6 py-4">
+                          <StatusBadge role={account.role} />
+                        </td>
+                        <td className="px-6 py-4">
+                          <StatusBadge status={account.status} />
+                        </td>
+                        <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#6B7280]"}`}>
+                          {account.lastLogin}
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex items-center gap-3 relative">
+                            <div className="relative">
+                              <button
+                                onClick={() => setShowRoleMenu(showRoleMenu === account.id ? null : account.id)}
+                                className="text-[#2E9E8F] hover:text-[#267f72] flex items-center gap-1 text-sm"
+                              >
+                                Edit Role <ChevronDown className="w-4 h-4" />
+                              </button>
+                              {showRoleMenu === account.id && (
+                                <div className="absolute left-0 top-7 bg-white border border-[#E0E4E8] rounded-lg shadow-lg z-10 w-36">
+                                  {["Regular User", "Super Admin", "IT Admin"].map((role) => (
+                                    <button
+                                      key={role}
+                                      onClick={() => updateRole(account, role)}
+                                      className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F4F6F8] ${account.role === role ? "text-[#2E9E8F] font-medium" : "text-[#2A2B30]"}`}
+                                    >
+                                      {role}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => toggleStatus(account)}
+                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                                account.status === "Active" ? "bg-[#22C55E]" : "bg-[#D1D5DB]"
+                              }`}
+                              title={account.status === "Active" ? "Deactivate account" : "Reactivate account"}
+                            >
+                              <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                account.status === "Active" ? "translate-x-6" : "translate-x-1"
+                              }`} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  );
+                })()}
               </tbody>
             </table>
           </div>
         )}
       </div>
 
-      {/* Add Account Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
