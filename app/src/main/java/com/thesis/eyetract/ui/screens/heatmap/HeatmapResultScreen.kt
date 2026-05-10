@@ -1,6 +1,9 @@
 package com.thesis.eyetract.ui.screens.heatmap
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,138 +12,318 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.thesis.eyetract.ui.viewmodel.GazeViewModel
+import com.thesis.eyetract.ui.vision.HeatmapGenerator
+import kotlinx.coroutines.delay
 
 @Composable
 fun HeatmapResultScreen(
     sessionId: String,
     onSaveAndSync: () -> Unit,
     onNewSession: () -> Unit,
-    onHome: () -> Unit
+    onHome: () -> Unit,
+    gazeViewModel: GazeViewModel = viewModel()
 ) {
-    var isSyncing by remember { mutableStateOf(false) }
-    var isSynced by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
+    val gazeSamples = remember { gazeViewModel.getGazeSnapshot() }
 
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117))
-    ) {
+    var isSyncing      by remember { mutableStateOf(false) }
+    var isSynced       by remember { mutableStateOf(false) }
+    var boxW           by remember { mutableIntStateOf(0) }
+    var boxH           by remember { mutableIntStateOf(0) }
+    var showFullScreen by remember { mutableStateOf(false) }
+
+    // Oppo A3 screen is 720x1604 — ratio is 720/1604 = 0.449
+    // Use this exact ratio so heatmap box proportions match the ad screen
+    val screenAspectRatio = 720f / 1604f
+
+    val scaledSamples = gazeSamples.map {
+        it.copy(
+            x = it.x / 720f * boxW,
+            y = it.y / 1604f * boxH
+        )
+    }
+    val heatmapBitmap: Bitmap? by remember(boxW, boxH) {
+        derivedStateOf {
+            if (boxW > 0 && boxH > 0 && scaledSamples.isNotEmpty())
+                HeatmapGenerator.generate(scaledSamples, boxW, boxH)
+            else null
+        }
+    }
+
+    val aoiStats = remember(gazeSamples, boxW, boxH) {
+        if (gazeSamples.isNotEmpty() && boxW > 0)
+            HeatmapGenerator.computeAoiStats(gazeSamples, boxW, boxH)
+        else emptyList()
+    }
+
+    val durationSecs = remember {
+        if (gazeSamples.size >= 2) {
+            val ms = gazeSamples.last().timestampMs - gazeSamples.first().timestampMs
+            "%.1fs".format(ms / 1000f)
+        } else "—"
+    }
+
+    val topZone = aoiStats.firstOrNull()?.label ?: "—"
+    val aoiColors = listOf(
+        Color(0xFFFF4444), Color(0xFFFF8800),
+        Color(0xFFFFFF00), Color(0xFF0088FF)
+    )
+
+    if (showFullScreen && heatmapBitmap != null) {
+        Dialog(
+            onDismissRequest = { showFullScreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .clickable { showFullScreen = false }
+            ) {
+                Image(
+                    bitmap = heatmapBitmap!!.asImageBitmap(),
+                    contentDescription = "Full screen heatmap",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+                Text(
+                    "Tap to close",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 32.dp)
+                )
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(40.dp))
-            Text(text = "Step 5 of 5", color = Color(0xFF8B949E), fontSize = 13.sp)
+
+            Text("Step 5 of 5", color = Color(0xFF8B949E), fontSize = 13.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            Text(text = "Attention Map", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Attention Map", color = Color.White,
+                fontSize = 26.sp, fontWeight = FontWeight.Bold
+            )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = "Here's where attention was focused", color = Color(0xFF8B949E), fontSize = 14.sp, textAlign = TextAlign.Center)
+            Text(
+                if (gazeSamples.isEmpty()) "No gaze data recorded"
+                else "${gazeSamples.size} gaze points recorded",
+                color = Color(0xFF8B949E), fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
             Spacer(modifier = Modifier.height(24.dp))
 
+            // KEY FIX: Use fillMaxWidth() with the exact screen aspect ratio (720/1604)
+            // so heatmap dimensions match the ad screen the gaze was recorded on.
+            // Remove horizontal padding from Column and use padding(0.dp) here
+            // so boxW matches the full-width gaze coordinate space.
             Box(
-                modifier = Modifier.fillMaxWidth().height(300.dp)
-                    .background(Color(0xFF161B22), RoundedCornerShape(16.dp)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 720:1604 = exact Oppo A3 screen ratio
+                    .aspectRatio(720f / 1604f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF161B22))
+                    .onGloballyPositioned { coords ->
+                        boxW = coords.size.width
+                        boxH = coords.size.height
+                    }
+                    .clickable { if (heatmapBitmap != null) showFullScreen = true },
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier.fillMaxSize().background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFFF4444).copy(alpha = 0.7f),
-                                Color(0xFFFF8800).copy(alpha = 0.5f),
-                                Color(0xFFFFFF00).copy(alpha = 0.3f),
-                                Color(0xFF0088FF).copy(alpha = 0.1f),
-                                Color.Transparent
-                            )
-                        ),
-                        RoundedCornerShape(16.dp)
+                if (gazeSamples.isEmpty()) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No gaze data", color = Color(0xFF8B949E), fontSize = 14.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "Complete an ad viewing session first",
+                            color = Color(0xFF30363D), fontSize = 12.sp
+                        )
+                    }
+                } else if (heatmapBitmap != null) {
+                    Image(
+                        bitmap = heatmapBitmap!!.asImageBitmap(),
+                        contentDescription = "Attention heatmap",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds
                     )
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "Advertisement Image", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "+ Attention Map Overlay", color = Color(0xFFFF4444).copy(alpha = 0.8f), fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .background(Color(0x88000000), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("⤢ Tap to expand", color = Color.White, fontSize = 10.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                            .background(Color(0x88000000), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("KDE  •  ${gazeSamples.size} pts", color = Color.White, fontSize = 10.sp)
+                    }
+                } else {
+                    CircularProgressIndicator(color = Color(0xFF58A6FF))
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Low attention", color = Color(0xFF8B949E), fontSize = 11.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Low", color = Color(0xFF8B949E), fontSize = 11.sp)
                 Box(
-                    modifier = Modifier.weight(1f).height(8.dp).padding(horizontal = 8.dp)
+                    modifier = Modifier
+                        .weight(1f).height(8.dp)
+                        .padding(horizontal = 8.dp)
                         .background(
-                            Brush.horizontalGradient(colors = listOf(Color(0xFF0088FF), Color(0xFF00FFFF), Color(0xFFFFFF00), Color(0xFFFF8800), Color(0xFFFF0000))),
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF0088FF), Color(0xFF00FFFF),
+                                    Color(0xFFFFFF00), Color(0xFFFF8800),
+                                    Color(0xFFFF0000)
+                                )
+                            ),
                             RoundedCornerShape(4.dp)
                         )
                 )
-                Text(text = "High attention", color = Color(0xFFFF4444), fontSize = 11.sp)
+                Text("High", color = Color(0xFFFF4444), fontSize = 11.sp)
             }
 
             Spacer(modifier = Modifier.height(24.dp))
-            Text(text = "Attention by Area", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StatCard(label = "Viewing time", value = durationSecs, modifier = Modifier.weight(1f))
+                StatCard(label = "Top zone",     value = topZone,      modifier = Modifier.weight(1f))
+                StatCard(label = "Gaze points",  value = "${gazeSamples.size}", modifier = Modifier.weight(1f))
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                "Attention by Area", color = Color.White,
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(modifier = Modifier.height(12.dp))
 
-            val aoiData = listOf(
-                Triple("Center area", 42, Color(0xFFFF4444)),
-                Triple("Top-left area", 28, Color(0xFFFF8800)),
-                Triple("Bottom-right area", 18, Color(0xFFFFFF00)),
-                Triple("Top-right area", 12, Color(0xFF0088FF))
-            )
+            if (aoiStats.isEmpty()) {
+                Text("No area data", color = Color(0xFF8B949E), fontSize = 14.sp)
+            } else {
+                aoiStats.forEachIndexed { index, aoi ->
+                    AoiCard(
+                        label   = aoi.label,
+                        percent = aoi.percent,
+                        color   = aoiColors.getOrElse(index) { Color(0xFF58A6FF) }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
 
-            aoiData.forEach { (label, percent, color) ->
-                AoiCard(label = label, percent = percent, color = color)
-                Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF161B22), RoundedCornerShape(10.dp))
+                    .padding(16.dp)
+            ) {
+                Text(
+                    "ℹ Full session report and detailed analytics are available on the admin dashboard after syncing.",
+                    color = Color(0xFF8B949E), fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(label = "Total viewing time", value = "12.4s", modifier = Modifier.weight(1f))
-                StatCard(label = "Top zone", value = "Center", modifier = Modifier.weight(1f))
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
 
             Button(
                 onClick = { isSyncing = true },
                 enabled = !isSyncing && !isSynced,
-                colors = ButtonDefaults.buttonColors(containerColor = if (isSynced) Color(0xFF238636) else Color(0xFF1F6FEB)),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSynced) Color(0xFF238636) else Color(0xFF1F6FEB)
+                ),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
-                    text = when { isSynced -> "✓ Saved securely"; isSyncing -> "Saving..."; else -> "Save & Sync" },
+                    text = when {
+                        isSynced  -> "✓ Saved & Synced"
+                        isSyncing -> "Saving..."
+                        else      -> "Save & Sync to Dashboard"
+                    },
                     fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White
                 )
             }
 
             if (isSyncing && !isSynced) {
                 Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color(0xFF1F6FEB), trackColor = Color(0xFF161B22))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF1F6FEB),
+                    trackColor = Color(0xFF161B22)
+                )
                 LaunchedEffect(isSyncing) {
-                    kotlinx.coroutines.delay(2000)
+                    delay(2000)
                     isSyncing = false
-                    isSynced = true
-                    kotlinx.coroutines.delay(1000)
+                    isSynced  = true
+                    delay(1000)
                     onSaveAndSync()
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedButton(
-                onClick = onNewSession,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF8B949E))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(text = "Start New Session", fontSize = 14.sp)
+                OutlinedButton(
+                    onClick = onHome,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF8B949E))
+                ) { Text("Dashboard", fontSize = 14.sp) }
+
+                OutlinedButton(
+                    onClick = onNewSession,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF58A6FF))
+                ) { Text("New Session", fontSize = 14.sp) }
             }
 
             Spacer(modifier = Modifier.height(40.dp))
@@ -151,27 +334,36 @@ fun HeatmapResultScreen(
 @Composable
 fun AoiCard(label: String, percent: Int, color: Color) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF161B22), RoundedCornerShape(10.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF161B22), RoundedCornerShape(10.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(color, RoundedCornerShape(2.dp))
+            )
             Spacer(modifier = Modifier.width(10.dp))
-            Text(text = label, color = Color.White, fontSize = 14.sp)
+            Text(label, color = Color.White, fontSize = 14.sp)
         }
-        Text(text = "$percent% attention", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("$percent%", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.background(Color(0xFF161B22), RoundedCornerShape(10.dp)).padding(16.dp),
+        modifier = modifier
+            .background(Color(0xFF161B22), RoundedCornerShape(10.dp))
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(4.dp))
-        Text(text = label, color = Color(0xFF8B949E), fontSize = 11.sp, textAlign = TextAlign.Center)
+        Text(label, color = Color(0xFF8B949E), fontSize = 11.sp, textAlign = TextAlign.Center)
     }
 }
