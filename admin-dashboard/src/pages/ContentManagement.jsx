@@ -135,16 +135,27 @@ export default function ContentManagement() {
   };
 
   const handleRename = async (material) => {
-    if (!renameValue.trim()) return;
+    if (!renameValue.trim()) {
+      setError("Material name cannot be empty.");
+      setTimeout(() => setError(""), 3000);
+      return;
+    }
+    if (renameValue.trim() === material.name) {
+      setRenamingId(null);
+      setRenameValue("");
+      return;
+    }
     try {
-      await updateDoc(doc(db, "adMaterials", material.id), { name: renameValue });
+      await updateDoc(doc(db, "adMaterials", material.id), { name: renameValue.trim() });
       setMaterials(materials.map((m) =>
-        m.id === material.id ? { ...m, name: renameValue } : m
+        m.id === material.id ? { ...m, name: renameValue.trim() } : m
       ));
       setRenamingId(null);
       setRenameValue("");
+      setSuccess("Material renamed successfully!");
+      setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
-      setError("Failed to rename material.");
+      setError("Failed to rename material. Please try again.");
     }
   };
 

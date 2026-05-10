@@ -36,11 +36,12 @@ export default function Export() {
     fetchSessions();
   }, []);
 
-  // Pre-select session if navigated from Session Detail
+  // Pre-select session and default to PDF if navigated from Session Detail
   useEffect(() => {
     if (location.state?.sessionId) {
       setScope("single");
       setSelectedSession(location.state.sessionId);
+      setFormat("pdf");
     }
   }, [location.state]);
 
@@ -80,7 +81,6 @@ export default function Export() {
             s.advertisement,
             s.group || "",
             s.status || "",
-            // Only include session-level fields in the first AOI row
             idx === 0 ? s.duration || "" : "",
             idx === 0 ? s.topFocusZone || "" : "",
             idx === 0 ? s.totalFixationTime || "" : "",
@@ -91,7 +91,6 @@ export default function Export() {
           ]);
         });
       } else {
-        // Session with no AOI metrics
         rows.push([
           s.participantCode,
           s.date,
@@ -137,35 +136,26 @@ export default function Export() {
     pdf.text(`Generated: ${new Date().toLocaleString()}`, 14, 28);
     pdf.text(
       `Scope: ${scope === "single" ? "Single Session" : "Aggregated — All Sessions"}`,
-      14,
-      35
+      14, 35
     );
 
     let y = 45;
 
     sessions.forEach((s) => {
-      if (y > 250) {
-        pdf.addPage();
-        y = 20;
-      }
+      if (y > 250) { pdf.addPage(); y = 20; }
 
       pdf.setFillColor(244, 246, 248);
       pdf.rect(14, y, 182, 8, "F");
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(10);
-      pdf.text(
-        `${s.participantCode} — ${s.advertisement} (${s.date})`,
-        16,
-        y + 5.5
-      );
+      pdf.text(`${s.participantCode} — ${s.advertisement} (${s.date})`, 16, y + 5.5);
       y += 12;
 
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
       pdf.text(
         `Duration: ${s.duration || "N/A"} | Group: ${s.group || "N/A"} | Top Focus: ${s.topFocusZone || "N/A"}`,
-        16,
-        y
+        16, y
       );
       y += 7;
 
@@ -235,10 +225,7 @@ export default function Export() {
           return;
         }
       }
-      setTimeout(() => {
-        setExported(true);
-        setLoading(false);
-      }, 500);
+      setTimeout(() => { setExported(true); setLoading(false); }, 500);
     } catch (err) {
       console.error(err);
       setError("Export failed. Please try again.");
@@ -263,19 +250,15 @@ export default function Export() {
               <CheckCircle className="w-8 h-8 text-green-500" />
             </div>
             <h2 className="text-2xl font-bold text-[#2A2B30] mb-2">Export Complete!</h2>
-            <p className="text-[#6B7280] mb-6">
-              Your file has been downloaded successfully.
-            </p>
+            <p className="text-[#6B7280] mb-6">Your file has been downloaded successfully.</p>
             <div className="flex gap-3 justify-center">
-              <Button
-                onClick={() => {
-                  setExported(false);
-                  setFormat(null);
-                  setScope(null);
-                  setSelectedSession("");
-                  setError("");
-                }}
-              >
+              <Button onClick={() => {
+                setExported(false);
+                setFormat(null);
+                setScope(null);
+                setSelectedSession("");
+                setError("");
+              }}>
                 Export Another
               </Button>
               <Button variant="outline" onClick={() => navigate("/sessions")}>
@@ -309,7 +292,7 @@ export default function Export() {
         {/* Step 1 */}
         <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
           <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">Step 1: Choose Format</h2>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
               { id: "png", icon: FileImage, label: "Image (PNG)", desc: "Heatmap image — available once mobile app syncs" },
               { id: "csv", icon: FileSpreadsheet, label: "Spreadsheet (CSV)", desc: "AOI metrics: zones, attention %, dwell time" },
@@ -319,9 +302,7 @@ export default function Export() {
                 key={id}
                 onClick={() => setFormat(id)}
                 className={`p-4 rounded-lg border-2 text-left transition-all ${
-                  format === id
-                    ? "border-[#2E9E8F] bg-[#2E9E8F]/5"
-                    : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
+                  format === id ? "border-[#2E9E8F] bg-[#2E9E8F]/5" : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
                 }`}
               >
                 <Icon className="w-8 h-8 mb-2 text-[#2E9E8F]" />
@@ -337,13 +318,9 @@ export default function Export() {
           <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
             <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">Step 2: Choose Scope</h2>
             <div className="space-y-4">
-              <label
-                className={`flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all ${
-                  scope === "single"
-                    ? "border-[#2E9E8F] bg-[#2E9E8F]/5"
-                    : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
-                }`}
-              >
+              <label className={`flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all ${
+                scope === "single" ? "border-[#2E9E8F] bg-[#2E9E8F]/5" : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
+              }`}>
                 <input
                   type="radio"
                   name="scope"
@@ -371,13 +348,9 @@ export default function Export() {
                 </div>
               </label>
 
-              <label
-                className={`flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all ${
-                  scope === "aggregated"
-                    ? "border-[#2E9E8F] bg-[#2E9E8F]/5"
-                    : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
-                }`}
-              >
+              <label className={`flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all ${
+                scope === "aggregated" ? "border-[#2E9E8F] bg-[#2E9E8F]/5" : "border-[#E0E4E8] hover:border-[#2E9E8F]/50"
+              }`}>
                 <input
                   type="radio"
                   name="scope"
@@ -387,12 +360,8 @@ export default function Export() {
                   className="mt-1"
                 />
                 <div>
-                  <p className="font-medium text-[#2A2B30] mb-1 text-sm">
-                    Aggregated (All Sessions)
-                  </p>
-                  <p className="text-xs text-[#6B7280]">
-                    Export combined data from all {sessions.length} sessions
-                  </p>
+                  <p className="font-medium text-[#2A2B30] mb-1 text-sm">Aggregated (All Sessions)</p>
+                  <p className="text-xs text-[#6B7280]">Export combined data from all {sessions.length} sessions</p>
                 </div>
               </label>
             </div>
@@ -402,9 +371,7 @@ export default function Export() {
         {/* Step 3 */}
         {format && scope && (
           <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
-            <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">
-              Step 3: Review & Export
-            </h2>
+            <h2 className="text-lg font-semibold text-[#2A2B30] mb-4">Step 3: Review & Export</h2>
             <div className="space-y-3 mb-6 text-sm">
               <div className="flex justify-between">
                 <span className="text-[#6B7280]">Format:</span>
@@ -431,17 +398,11 @@ export default function Export() {
               {scope === "aggregated" && (
                 <div className="flex justify-between">
                   <span className="text-[#6B7280]">Sessions count:</span>
-                  <span className="font-medium text-[#2A2B30]">
-                    {sessions.length} sessions
-                  </span>
+                  <span className="font-medium text-[#2A2B30]">{sessions.length} sessions</span>
                 </div>
               )}
             </div>
-            <Button
-              onClick={handleExport}
-              disabled={!canExport || loading}
-              className="w-full"
-            >
+            <Button onClick={handleExport} disabled={!canExport || loading} className="w-full">
               {loading ? "Generating..." : "Export / Download"}
             </Button>
           </div>

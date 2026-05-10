@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { ChevronRight, ArrowLeft } from "lucide-react";
+import { ChevronRight, ArrowLeft, AlertCircle } from "lucide-react";
 import { Button } from "../components/Button";
 import { HeatmapLegend } from "../components/HeatmapLegend";
 import { StatusBadge } from "../components/StatusBadge";
@@ -12,6 +12,7 @@ export default function SessionDetail() {
   const navigate = useNavigate();
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showHeatmap, setShowHeatmap] = useState(true);
 
   useEffect(() => {
@@ -20,9 +21,12 @@ export default function SessionDetail() {
         const docSnap = await getDoc(doc(db, "sessions", id));
         if (docSnap.exists()) {
           setSession({ id: docSnap.id, ...docSnap.data() });
+        } else {
+          setError("not_found");
         }
       } catch (err) {
         console.error("Failed to fetch session:", err);
+        setError("fetch_failed");
       } finally {
         setLoading(false);
       }
@@ -32,19 +36,44 @@ export default function SessionDetail() {
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-[#6B7280] text-sm">
-        Loading session...
+      <div className="p-8 text-center">
+        <div className="w-8 h-8 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+        <p className="text-sm text-[#6B7280]">Loading session...</p>
       </div>
     );
   }
 
-  if (!session) {
+  if (error === "not_found") {
     return (
       <div className="p-8 text-center">
-        <p className="text-[#6B7280] text-sm mb-4">Session not found.</p>
+        <div className="text-4xl mb-4">🔍</div>
+        <h2 className="text-lg font-semibold text-[#2A2B30] mb-2">Session not found</h2>
+        <p className="text-sm text-[#6B7280] mb-6">
+          This session may have been removed or the link is invalid.
+        </p>
         <Button variant="outline" onClick={() => navigate("/sessions")}>
           Back to Sessions
         </Button>
+      </div>
+    );
+  }
+
+  if (error === "fetch_failed") {
+    return (
+      <div className="p-8 text-center">
+        <AlertCircle className="w-10 h-10 text-red-400 mx-auto mb-4" />
+        <h2 className="text-lg font-semibold text-[#2A2B30] mb-2">Failed to load session</h2>
+        <p className="text-sm text-[#6B7280] mb-6">
+          There was a problem connecting to the database. Please check your connection and try again.
+        </p>
+        <div className="flex gap-3 justify-center">
+          <Button onClick={() => { setError(null); setLoading(true); }}>
+            Try Again
+          </Button>
+          <Button variant="outline" onClick={() => navigate("/sessions")}>
+            Back to Sessions
+          </Button>
+        </div>
       </div>
     );
   }
@@ -54,10 +83,7 @@ export default function SessionDetail() {
 
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-[#6B7280] mb-4">
-        <button
-          onClick={() => navigate("/sessions")}
-          className="hover:text-[#2E9E8F]"
-        >
+        <button onClick={() => navigate("/sessions")} className="hover:text-[#2E9E8F]">
           Sessions
         </button>
         <ChevronRight className="w-4 h-4" />
@@ -73,10 +99,10 @@ export default function SessionDetail() {
       </Button>
 
       {/* Main Content */}
-      <div className="grid grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* Left — Heatmap */}
-        <div className="col-span-2 space-y-6">
+        <div className="lg:col-span-2 space-y-6">
           <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-[#2A2B30]">
@@ -92,11 +118,9 @@ export default function SessionDetail() {
                     showHeatmap ? "bg-[#2E9E8F]" : "bg-[#D1D5DB]"
                   }`}
                 >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      showHeatmap ? "translate-x-6" : "translate-x-1"
-                    }`}
-                  />
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    showHeatmap ? "translate-x-6" : "translate-x-1"
+                  }`} />
                 </button>
               </div>
             </div>
@@ -104,33 +128,42 @@ export default function SessionDetail() {
             <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center">
               {showHeatmap ? (
                 session.heatmapUrl ? (
-                  // Real heatmap image from Firebase Storage
                   <img
                     src={session.heatmapUrl}
                     alt="Heatmap overlay"
                     className="w-full h-full object-contain"
-                  />
-                ) : (
-                  // Placeholder gradient until mobile app syncs
-                  <div
-                    className="absolute inset-0 flex flex-col items-center justify-center"
-                    style={{
-                      background:
-                        "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
+                    onError={(e) => {
+                      e.target.style.display = "none";
+                      e.target.nextSibling.style.display = "flex";
                     }}
-                  >
+                  />
+                ) : null
+              ) : null}
+
+              {/* Placeholder — shows when no heatmapUrl or image fails to load */}
+              {(!session.heatmapUrl || !showHeatmap) && (
+                <div
+                  className={`absolute inset-0 flex flex-col items-center justify-center ${
+                    !showHeatmap ? "" : ""
+                  }`}
+                  style={showHeatmap ? {
+                    background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
+                  } : {}}
+                >
+                  {!showHeatmap && (
+                    <div className="text-center p-8">
+                      <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
+                        <span className="text-4xl">📢</span>
+                      </div>
+                      <p className="text-[#6B7280]">Advertisement Material</p>
+                      <p className="text-sm text-[#6B7280] mt-1">{session.advertisement}</p>
+                    </div>
+                  )}
+                  {showHeatmap && !session.heatmapUrl && (
                     <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full mt-auto mb-3">
                       Heatmap preview — real image will appear once mobile app syncs
                     </p>
-                  </div>
-                )
-              ) : (
-                <div className="text-center p-8">
-                  <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
-                    <span className="text-4xl">📢</span>
-                  </div>
-                  <p className="text-[#6B7280]">Advertisement Material</p>
-                  <p className="text-sm text-[#6B7280] mt-1">{session.advertisement}</p>
+                  )}
                 </div>
               )}
             </div>
@@ -200,9 +233,7 @@ export default function SessionDetail() {
               ].map(({ label, value, mono }) => (
                 <div key={label}>
                   <p className="text-xs text-[#6B7280] mb-1">{label}</p>
-                  <p className={`text-sm text-[#2A2B30] ${mono ? "font-mono" : ""}`}>
-                    {value}
-                  </p>
+                  <p className={`text-sm text-[#2A2B30] ${mono ? "font-mono" : ""}`}>{value}</p>
                 </div>
               ))}
               <div>
@@ -232,14 +263,13 @@ export default function SessionDetail() {
           </div>
 
           <div className="space-y-3">
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => navigate("/comparison")}
-            >
+            <Button variant="outline" className="w-full" onClick={() => navigate("/comparison")}>
               Compare Sessions
             </Button>
-            <Button className="w-full" onClick={() => navigate("/export", { state: { sessionId: session.id } })}>
+            <Button
+              className="w-full"
+              onClick={() => navigate("/export", { state: { sessionId: session.id } })}
+            >
               Export
             </Button>
           </div>

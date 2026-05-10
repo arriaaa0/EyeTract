@@ -14,10 +14,38 @@ export default function SessionList() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterAd, setFilterAd] = useState("All");
   const [filterGroup, setFilterGroup] = useState("All");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [showFilters, setShowFilters] = useState(false);
 
+  // Restore filters from sessionStorage when navigating back
   useEffect(() => {
-    // onSnapshot listens for real-time updates — no refresh needed when mobile app syncs
+    const saved = sessionStorage.getItem("sessionListState");
+    if (saved) {
+      const { search, ad, group, dateFrom, dateTo } = JSON.parse(saved);
+      setSearchQuery(search || "");
+      setFilterAd(ad || "All");
+      setFilterGroup(group || "All");
+      setDateFrom(dateFrom || "");
+      setDateTo(dateTo || "");
+    }
+  }, []);
+
+  // Save filters to sessionStorage whenever they change
+  useEffect(() => {
+    sessionStorage.setItem(
+      "sessionListState",
+      JSON.stringify({
+        search: searchQuery,
+        ad: filterAd,
+        group: filterGroup,
+        dateFrom,
+        dateTo,
+      })
+    );
+  }, [searchQuery, filterAd, filterGroup, dateFrom, dateTo]);
+
+  useEffect(() => {
     const q = query(collection(db, "sessions"), orderBy("date", "desc"));
     const unsubscribe = onSnapshot(
       q,
@@ -31,8 +59,6 @@ export default function SessionList() {
         setLoading(false);
       }
     );
-
-    // Cleanup listener when component unmounts
     return () => unsubscribe();
   }, []);
 
@@ -45,7 +71,9 @@ export default function SessionList() {
       session.advertisement?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesAd = filterAd === "All" || session.advertisement === filterAd;
     const matchesGroup = filterGroup === "All" || session.group === filterGroup;
-    return matchesSearch && matchesAd && matchesGroup;
+    const matchesDateFrom = !dateFrom || session.date >= dateFrom;
+    const matchesDateTo = !dateTo || session.date <= dateTo;
+    return matchesSearch && matchesAd && matchesGroup && matchesDateFrom && matchesDateTo;
   });
 
   const dashboardStats = {
@@ -61,7 +89,7 @@ export default function SessionList() {
         <p className="text-[#6B7280]">Overview of all completed eye-tracking sessions</p>
       </div>
 
-      <div className="grid grid-cols-3 gap-6 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
         <MetricCard title="Sessions Recorded" value={dashboardStats.sessionsRecorded} icon={BarChart3} />
         <MetricCard title="Participants Tested" value={dashboardStats.participantsTested} icon={Users} />
         <MetricCard title="Ads Analyzed" value={dashboardStats.adsAnalyzed} icon={Image} />
@@ -88,8 +116,8 @@ export default function SessionList() {
           </div>
 
           {showFilters && (
-            <div className="flex gap-4 mt-4">
-              <div className="flex-1">
+            <div className="flex gap-4 mt-4 flex-wrap">
+              <div className="flex-1 min-w-[150px]">
                 <label className="block text-xs font-medium text-[#6B7280] mb-1">Advertisement</label>
                 <select
                   value={filterAd}
@@ -99,7 +127,7 @@ export default function SessionList() {
                   {advertisements.map((ad) => <option key={ad} value={ad}>{ad}</option>)}
                 </select>
               </div>
-              <div className="flex-1">
+              <div className="flex-1 min-w-[150px]">
                 <label className="block text-xs font-medium text-[#6B7280] mb-1">Participant Group</label>
                 <select
                   value={filterGroup}
@@ -109,11 +137,31 @@ export default function SessionList() {
                   {groups.map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
               </div>
+              <div className="flex-1 min-w-[150px]">
+                <label className="block text-xs font-medium text-[#6B7280] mb-1">Date From</label>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
+                />
+              </div>
+              <div className="flex-1 min-w-[150px]">
+                <label className="block text-xs font-medium text-[#6B7280] mb-1">Date To</label>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] bg-[#F4F6F8] text-sm"
+                />
+              </div>
               <div className="flex items-end">
                 <Button variant="outline" onClick={() => {
                   setFilterAd("All");
                   setFilterGroup("All");
                   setSearchQuery("");
+                  setDateFrom("");
+                  setDateTo("");
                 }}>
                   Clear Filters
                 </Button>
@@ -185,4 +233,4 @@ export default function SessionList() {
       </div>
     </div>
   );
-} 
+}

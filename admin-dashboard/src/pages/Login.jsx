@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import {
+  signInWithEmailAndPassword,
+  browserSessionPersistence,
+  setPersistence,
+} from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { Button } from "../components/Button";
@@ -19,15 +23,30 @@ export default function Login() {
     setError("");
     setLoading(true);
     try {
+      // Set session persistence — clears when browser tab is closed
+      await setPersistence(auth, browserSessionPersistence);
+
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const uid = userCredential.user.uid;
 
-      // Update lastLogin timestamp in Firestore
+      // Check Firestore for account status
       const userRef = doc(db, "users", uid);
       const userSnap = await getDoc(userRef);
+
       if (userSnap.exists()) {
+        const userData = userSnap.data();
+
+        // Block inactive accounts
+        if (userData.status === "Inactive") {
+          await auth.signOut();
+          setError("Your account has been deactivated. Please contact your IT Admin.");
+          setLoading(false);
+          return;
+        }
+
+        // Update lastLogin timestamp
         await setDoc(userRef, {
-          ...userSnap.data(),
+          ...userData,
           lastLogin: new Date().toLocaleString("en-PH", {
             year: "numeric",
             month: "2-digit",
@@ -50,6 +69,8 @@ export default function Login() {
         setError("Too many failed attempts. Please try again later.");
       } else if (err.code === "auth/network-request-failed") {
         setError("Network error. Please check your internet connection.");
+      } else if (err.code === "auth/user-disabled") {
+        setError("Your account has been disabled. Please contact your IT Admin.");
       } else {
         setError("Login failed. Please try again.");
       }
@@ -61,7 +82,7 @@ export default function Login() {
   return (
     <div
       className="min-h-screen flex items-center justify-center"
-      style={{ background: "linear-gradient(135deg, #19475F 0%, #283593 100%)" }}
+      style={{ background: "linear-gradient(135deg, #19475F 0%, #0D2E3D 100%)" }}
     >
       <div className="w-full max-w-md">
         <div className="bg-white rounded-xl shadow-2xl p-8">

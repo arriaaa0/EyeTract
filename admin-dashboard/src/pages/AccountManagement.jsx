@@ -15,12 +15,12 @@ import { StatusBadge } from "../components/StatusBadge";
 import { Alert } from "../components/Alert";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAabgUKhXFPJ9emUsZEKrgrCm7OY-pEo8k",
-  authDomain: "eyetract.firebaseapp.com",
-  projectId: "eyetract",
-  storageBucket: "eyetract.firebasestorage.app",
-  messagingSenderId: "90438602581",
-  appId: "1:90438602581:web:1a43cffe7e00751e53e9dc"
+  apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
+  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.REACT_APP_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.REACT_APP_FIREBASE_APP_ID,
 };
 
 const secondaryApp = initializeApp(firebaseConfig, "secondary");
@@ -37,6 +37,26 @@ export default function AccountManagement() {
   const [success, setSuccess] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (!e.target.closest(".role-menu-container")) {
+        setShowRoleMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const showSuccess = (msg) => {
+    setSuccess(msg);
+    setTimeout(() => setSuccess(""), 4000);
+  };
+
+  const showError = (msg) => {
+    setError(msg);
+    setTimeout(() => setError(""), 5000);
+  };
+
   const fetchAccounts = async () => {
     setFetchLoading(true);
     try {
@@ -44,7 +64,7 @@ export default function AccountManagement() {
       const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
       setAccounts(data);
     } catch (err) {
-      setError("Failed to load accounts.");
+      showError("Failed to load accounts. Please refresh the page.");
     } finally {
       setFetchLoading(false);
     }
@@ -76,7 +96,7 @@ export default function AccountManagement() {
         createdAt: new Date().toISOString(),
       });
       await sendPasswordResetEmail(secondaryAuth, newAccount.email);
-      setSuccess(`Account created! A password setup email was sent to ${newAccount.email}.`);
+      showSuccess(`Account created! A password setup email was sent to ${newAccount.email}.`);
       setNewAccount({ name: "", email: "", role: "Regular User" });
       setShowModal(false);
       fetchAccounts();
@@ -102,22 +122,38 @@ export default function AccountManagement() {
       setAccounts(accounts.map((a) =>
         a.id === account.id ? { ...a, status: newStatus } : a
       ));
+      showSuccess(
+        newStatus === "Inactive"
+          ? `${account.name}'s account has been deactivated.`
+          : `${account.name}'s account has been reactivated.`
+      );
     } catch (err) {
-      setError("Failed to update account status.");
+      showError("Failed to update account status. Please try again.");
     }
   };
 
   const updateRole = async (account, newRole) => {
+    if (account.role === newRole) {
+      setShowRoleMenu(null);
+      return;
+    }
     try {
       await updateDoc(doc(db, "users", account.id), { role: newRole });
       setAccounts(accounts.map((a) =>
         a.id === account.id ? { ...a, role: newRole } : a
       ));
       setShowRoleMenu(null);
+      showSuccess(`${account.name}'s role updated to ${newRole}.`);
     } catch (err) {
-      setError("Failed to update role.");
+      showError("Failed to update role. Please try again.");
     }
   };
+
+  const filteredAccounts = accounts.filter(
+    (a) =>
+      a.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.email?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
     <div className="p-6">
@@ -136,6 +172,10 @@ export default function AccountManagement() {
         Accounts are deactivated only — never deleted. This preserves all session records tied to each researcher per data integrity requirements.
       </Alert>
 
+      {error && <Alert type="error">{error}</Alert>}
+      {success && <Alert type="success">{success}</Alert>}
+
+      {/* Search bar */}
       <div className="relative mt-4 max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B7280]" />
         <input
@@ -147,12 +187,12 @@ export default function AccountManagement() {
         />
       </div>
 
-      {error && <Alert type="error">{error}</Alert>}
-      {success && <Alert type="success">{success}</Alert>}
-
-      <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] mt-6">
+      <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] mt-4">
         {fetchLoading ? (
-          <div className="p-10 text-center text-[#6B7280] text-sm">Loading accounts...</div>
+          <div className="p-10 text-center">
+            <div className="w-8 h-8 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+            <p className="text-sm text-[#6B7280]">Loading accounts...</p>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -164,78 +204,73 @@ export default function AccountManagement() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E0E4E8]">
-                {(() => {
-                  const filtered = accounts.filter(
-                    (a) =>
-                      a.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      a.email?.toLowerCase().includes(searchQuery.toLowerCase())
-                  );
-                  return filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
-                        {accounts.length === 0
-                          ? "No accounts found. Add your first account above."
-                          : "No accounts match your search."}
+                {filteredAccounts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
+                      {accounts.length === 0
+                        ? "No accounts found. Add your first account above."
+                        : "No accounts match your search."}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAccounts.map((account) => (
+                    <tr key={account.id} className={account.status === "Inactive" ? "bg-[#F9FAFB]" : ""}>
+                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
+                        {account.name}
+                      </td>
+                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
+                        {account.email}
+                      </td>
+                      <td className="px-6 py-4">
+                        <StatusBadge role={account.role} />
+                      </td>
+                      <td className="px-6 py-4">
+                        <StatusBadge status={account.status} />
+                      </td>
+                      <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#6B7280]"}`}>
+                        {account.lastLogin}
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3 relative">
+                          <div className="relative role-menu-container">
+                            <button
+                              onClick={() => setShowRoleMenu(showRoleMenu === account.id ? null : account.id)}
+                              className="text-[#2E9E8F] hover:text-[#267f72] flex items-center gap-1 text-sm"
+                            >
+                              Edit Role <ChevronDown className="w-4 h-4" />
+                            </button>
+                            {showRoleMenu === account.id && (
+                              <div className="absolute left-0 top-7 bg-white border border-[#E0E4E8] rounded-lg shadow-lg z-10 w-36">
+                                {["Regular User", "Super Admin", "IT Admin"].map((role) => (
+                                  <button
+                                    key={role}
+                                    onClick={() => updateRole(account, role)}
+                                    className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F4F6F8] ${
+                                      account.role === role ? "text-[#2E9E8F] font-medium" : "text-[#2A2B30]"
+                                    }`}
+                                  >
+                                    {role}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => toggleStatus(account)}
+                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                              account.status === "Active" ? "bg-[#22C55E]" : "bg-[#D1D5DB]"
+                            }`}
+                            title={account.status === "Active" ? "Deactivate account" : "Reactivate account"}
+                          >
+                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                              account.status === "Active" ? "translate-x-6" : "translate-x-1"
+                            }`} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  ) : (
-                    filtered.map((account) => (
-                      <tr key={account.id} className={account.status === "Inactive" ? "bg-[#F9FAFB]" : ""}>
-                        <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
-                          {account.name}
-                        </td>
-                        <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#2A2B30]"}`}>
-                          {account.email}
-                        </td>
-                        <td className="px-6 py-4">
-                          <StatusBadge role={account.role} />
-                        </td>
-                        <td className="px-6 py-4">
-                          <StatusBadge status={account.status} />
-                        </td>
-                        <td className={`px-6 py-4 text-sm ${account.status === "Inactive" ? "text-[#D1D5DB]" : "text-[#6B7280]"}`}>
-                          {account.lastLogin}
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3 relative">
-                            <div className="relative">
-                              <button
-                                onClick={() => setShowRoleMenu(showRoleMenu === account.id ? null : account.id)}
-                                className="text-[#2E9E8F] hover:text-[#267f72] flex items-center gap-1 text-sm"
-                              >
-                                Edit Role <ChevronDown className="w-4 h-4" />
-                              </button>
-                              {showRoleMenu === account.id && (
-                                <div className="absolute left-0 top-7 bg-white border border-[#E0E4E8] rounded-lg shadow-lg z-10 w-36">
-                                  {["Regular User", "Super Admin", "IT Admin"].map((role) => (
-                                    <button
-                                      key={role}
-                                      onClick={() => updateRole(account, role)}
-                                      className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F4F6F8] ${account.role === role ? "text-[#2E9E8F] font-medium" : "text-[#2A2B30]"}`}
-                                    >
-                                      {role}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                            <button
-                              onClick={() => toggleStatus(account)}
-                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                                account.status === "Active" ? "bg-[#22C55E]" : "bg-[#D1D5DB]"
-                              }`}
-                              title={account.status === "Active" ? "Deactivate account" : "Reactivate account"}
-                            >
-                              <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                                account.status === "Active" ? "translate-x-6" : "translate-x-1"
-                              }`} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  );
-                })()}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -244,7 +279,7 @@ export default function AccountManagement() {
 
       {showModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
+          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
             <h2 className="text-xl font-semibold text-[#2A2B30] mb-4">Add New Account</h2>
             {error && <Alert type="error">{error}</Alert>}
             <form onSubmit={handleAdd} className="space-y-4 mt-4">
@@ -281,7 +316,7 @@ export default function AccountManagement() {
                 </select>
               </div>
               <p className="text-xs text-[#6B7280]">
-                A temporary password will be assigned and a password reset email will be sent to the new user automatically.
+                A temporary password will be assigned and a password reset email will be sent automatically. The link expires in 1 hour — ask the new user to check their inbox immediately.
               </p>
               <div className="flex gap-3 pt-2">
                 <Button type="submit" className="flex-1" disabled={loading}>
