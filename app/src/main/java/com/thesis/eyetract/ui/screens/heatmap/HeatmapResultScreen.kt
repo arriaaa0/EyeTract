@@ -25,13 +25,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.google.firebase.firestore.ktx.firestore
+import com.google.firebase.ktx.Firebase
 import com.thesis.eyetract.ui.viewmodel.GazeViewModel
 import com.thesis.eyetract.ui.vision.HeatmapGenerator
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 
 @Composable
 fun HeatmapResultScreen(
     sessionId: String,
+    adMaterialId: String,
     onSaveAndSync: () -> Unit,
     onNewSession: () -> Unit,
     onHome: () -> Unit,
@@ -45,10 +50,20 @@ fun HeatmapResultScreen(
     var boxW           by remember { mutableIntStateOf(0) }
     var boxH           by remember { mutableIntStateOf(0) }
     var showFullScreen by remember { mutableStateOf(false) }
+    var adDownloadUrl  by remember { mutableStateOf<String?>(null) }
 
-    // Oppo A3 screen is 720x1604 — ratio is 720/1604 = 0.449
-    // Use this exact ratio so heatmap box proportions match the ad screen
-    val screenAspectRatio = 720f / 1604f
+    LaunchedEffect(adMaterialId) {
+        if (adMaterialId.isNotBlank()) {
+            try {
+                val doc = Firebase.firestore
+                    .collection("adMaterials")
+                    .document(adMaterialId)
+                    .get()
+                    .await()
+                adDownloadUrl = doc.getString("downloadUrl")
+            } catch (_: Exception) { }
+        }
+    }
 
     val scaledSamples = gazeSamples.map {
         it.copy(
@@ -56,6 +71,7 @@ fun HeatmapResultScreen(
             y = it.y / 1604f * boxH
         )
     }
+
     val heatmapBitmap: Bitmap? by remember(boxW, boxH) {
         derivedStateOf {
             if (boxW > 0 && boxH > 0 && scaledSamples.isNotEmpty())
@@ -77,13 +93,13 @@ fun HeatmapResultScreen(
         } else "—"
     }
 
-    val topZone = aoiStats.firstOrNull()?.label ?: "—"
+    val topZone   = aoiStats.firstOrNull()?.label ?: "—"
     val aoiColors = listOf(
         Color(0xFFFF4444), Color(0xFFFF8800),
         Color(0xFFFFFF00), Color(0xFF0088FF)
     )
 
-    if (showFullScreen && heatmapBitmap != null) {
+    if (showFullScreen) {
         Dialog(
             onDismissRequest = { showFullScreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -94,12 +110,23 @@ fun HeatmapResultScreen(
                     .background(Color.Black)
                     .clickable { showFullScreen = false }
             ) {
-                Image(
-                    bitmap = heatmapBitmap!!.asImageBitmap(),
-                    contentDescription = "Full screen heatmap",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
-                )
+                if (adDownloadUrl != null) {
+                    AsyncImage(
+                        model = adDownloadUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                if (heatmapBitmap != null) {
+                    Image(
+                        bitmap = heatmapBitmap!!.asImageBitmap(),
+                        contentDescription = "Full screen heatmap",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        alpha = 0.75f
+                    )
+                }
                 Text(
                     "Tap to close",
                     color = Color.White.copy(alpha = 0.6f),
@@ -137,40 +164,62 @@ fun HeatmapResultScreen(
             )
             Spacer(modifier = Modifier.height(24.dp))
 
-            // KEY FIX: Use fillMaxWidth() with the exact screen aspect ratio (720/1604)
-            // so heatmap dimensions match the ad screen the gaze was recorded on.
-            // Remove horizontal padding from Column and use padding(0.dp) here
-            // so boxW matches the full-width gaze coordinate space.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // 720:1604 = exact Oppo A3 screen ratio
                     .aspectRatio(720f / 1604f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF161B22))
-                    .onGloballyPositioned { coords ->
-                        boxW = coords.size.width
-                        boxH = coords.size.height
+                    .onGloballyPositioned { coordinates ->
+                        boxW = coordinates.size.width
+                        boxH = coordinates.size.height
                     }
-                    .clickable { if (heatmapBitmap != null) showFullScreen = true },
-                contentAlignment = Alignment.Center
+                    .clickable {
+                        if (heatmapBitmap != null || adDownloadUrl != null)
+                            showFullScreen = true
+                    }
             ) {
-                if (gazeSamples.isEmpty()) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No gaze data", color = Color(0xFF8B949E), fontSize = 14.sp)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Complete an ad viewing session first",
-                            color = Color(0xFF30363D), fontSize = 12.sp
-                        )
+                if (adDownloadUrl != null) {
+                    AsyncImage(
+                        model = adDownloadUrl,
+                        contentDescription = "Advertisement",
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (gazeSamples.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("No gaze data", color = Color(0xFF8B949E), fontSize = 14.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "Complete an ad viewing session first",
+                                color = Color(0xFF30363D), fontSize = 12.sp
+                            )
+                        }
                     }
-                } else if (heatmapBitmap != null) {
+                }
+
+                if (heatmapBitmap != null) {
                     Image(
                         bitmap = heatmapBitmap!!.asImageBitmap(),
                         contentDescription = "Attention heatmap",
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.FillBounds
+                        contentScale = ContentScale.FillBounds,
+                        alpha = 0.72f
                     )
+                } else if (gazeSamples.isNotEmpty() && (boxW == 0 || boxH == 0)) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Color(0xFF58A6FF))
+                    }
+                }
+
+                if (heatmapBitmap != null || adDownloadUrl != null) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -180,6 +229,8 @@ fun HeatmapResultScreen(
                     ) {
                         Text("⤢ Tap to expand", color = Color.White, fontSize = 10.sp)
                     }
+                }
+                if (heatmapBitmap != null) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -187,10 +238,12 @@ fun HeatmapResultScreen(
                             .background(Color(0x88000000), RoundedCornerShape(4.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text("KDE  •  ${gazeSamples.size} pts", color = Color.White, fontSize = 10.sp)
+                        Text(
+                            "KDE  •  ${gazeSamples.size} pts",
+                            color = Color.White,
+                            fontSize = 10.sp
+                        )
                     }
-                } else {
-                    CircularProgressIndicator(color = Color(0xFF58A6FF))
                 }
             }
 
@@ -204,7 +257,8 @@ fun HeatmapResultScreen(
                 Text("Low", color = Color(0xFF8B949E), fontSize = 11.sp)
                 Box(
                     modifier = Modifier
-                        .weight(1f).height(8.dp)
+                        .weight(1f)
+                        .height(8.dp)
                         .padding(horizontal = 8.dp)
                         .background(
                             Brush.horizontalGradient(
@@ -226,16 +280,30 @@ fun HeatmapResultScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                StatCard(label = "Viewing time", value = durationSecs, modifier = Modifier.weight(1f))
-                StatCard(label = "Top zone",     value = topZone,      modifier = Modifier.weight(1f))
-                StatCard(label = "Gaze points",  value = "${gazeSamples.size}", modifier = Modifier.weight(1f))
+                StatCard(
+                    label = "Viewing time",
+                    value = durationSecs,
+                    modifier = Modifier.weight(1f)
+                )
+                StatCard(
+                    label = "Top zone",
+                    value = topZone,
+                    modifier = Modifier.weight(1f)
+                )
+                StatCard(
+                    label = "Gaze points",
+                    value = "${gazeSamples.size}",
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                "Attention by Area", color = Color.White,
-                fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                "Attention by Area",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -263,7 +331,8 @@ fun HeatmapResultScreen(
             ) {
                 Text(
                     "ℹ Full session report and detailed analytics are available on the admin dashboard after syncing.",
-                    color = Color(0xFF8B949E), fontSize = 12.sp,
+                    color = Color(0xFF8B949E),
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center
                 )
             }
@@ -276,7 +345,9 @@ fun HeatmapResultScreen(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isSynced) Color(0xFF238636) else Color(0xFF1F6FEB)
                 ),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
@@ -285,7 +356,9 @@ fun HeatmapResultScreen(
                         isSyncing -> "Saving..."
                         else      -> "Save & Sync to Dashboard"
                     },
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
                 )
             }
 
@@ -315,14 +388,18 @@ fun HeatmapResultScreen(
                     onClick = onHome,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF8B949E))
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF8B949E)
+                    )
                 ) { Text("Dashboard", fontSize = 14.sp) }
 
                 OutlinedButton(
                     onClick = onNewSession,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF58A6FF))
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF58A6FF)
+                    )
                 ) { Text("New Session", fontSize = 14.sp) }
             }
 
@@ -350,7 +427,12 @@ fun AoiCard(label: String, percent: Int, color: Color) {
             Spacer(modifier = Modifier.width(10.dp))
             Text(label, color = Color.White, fontSize = 14.sp)
         }
-        Text("$percent%", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "$percent%",
+            color = color,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -362,8 +444,18 @@ fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(value, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(
+            value,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
         Spacer(modifier = Modifier.height(4.dp))
-        Text(label, color = Color(0xFF8B949E), fontSize = 11.sp, textAlign = TextAlign.Center)
+        Text(
+            label,
+            color = Color(0xFF8B949E),
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }

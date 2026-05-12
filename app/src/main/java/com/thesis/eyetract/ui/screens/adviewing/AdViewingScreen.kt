@@ -11,8 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -21,11 +23,16 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.google.firebase.firestore.ktx.firestore
+import com.google.firebase.ktx.Firebase
 import com.thesis.eyetract.ui.viewmodel.GazeViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 import java.util.concurrent.Executors
 
 private const val MIN_VIEWING_SECONDS = 10
+private const val GAZE_SETTLE_SECONDS = 2
 
 @Composable
 fun AdViewingScreen(
@@ -37,12 +44,41 @@ fun AdViewingScreen(
     val context        = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val faceDetected   by gazeViewModel.faceDetected.collectAsState()
+    val gazePoint      by gazeViewModel.gazePoint.collectAsState()
 
-    var showFaceLostBanner by remember { mutableStateOf(false) }
-    var elapsedSeconds     by remember { mutableIntStateOf(0) }
-    var showEndButton      by remember { mutableStateOf(false) }
-    var sessionEnded       by remember { mutableStateOf(false) }
-    var showEndConfirm     by remember { mutableStateOf(false) }
+    var showFaceLostBanner  by remember { mutableStateOf(false) }
+    var elapsedSeconds      by remember { mutableIntStateOf(0) }
+    var showEndButton       by remember { mutableStateOf(false) }
+    var sessionEnded        by remember { mutableStateOf(false) }
+    var showEndConfirm      by remember { mutableStateOf(false) }
+    var adDownloadUrl       by remember { mutableStateOf<String?>(null) }
+    var gazeRecordingActive by remember { mutableStateOf(false) }
+
+    var adLeft           by remember { mutableFloatStateOf(0f) }
+    var adTop            by remember { mutableFloatStateOf(0f) }
+    var adRight          by remember { mutableFloatStateOf(720f) }
+    var adBottom         by remember { mutableFloatStateOf(1604f) }
+    var adBoundsMeasured by remember { mutableStateOf(false) }
+
+    LaunchedEffect(adMaterialId) {
+        if (adMaterialId.isNotBlank()) {
+            try {
+                val doc = Firebase.firestore
+                    .collection("adMaterials")
+                    .document(adMaterialId)
+                    .get()
+                    .await()
+                adDownloadUrl = doc.getString("downloadUrl")
+                gazeViewModel.purgeGazeBuffer()
+                delay(GAZE_SETTLE_SECONDS * 1000L)
+                gazeRecordingActive = true
+                gazeViewModel.gazeRecordingActive = true
+            } catch (e: Exception) {
+                gazeRecordingActive = true
+                gazeViewModel.gazeRecordingActive = true
+            }
+        }
+    }
 
     LaunchedEffect(faceDetected) {
         if (!faceDetected) {
@@ -67,10 +103,6 @@ fun AdViewingScreen(
         future.addListener({
             val provider = future.get()
             val analysis = ImageAnalysis.Builder()
-                // FIX: Target a resolution with aspect ratio closer to the Oppo A3 screen
-                // (720x1604 = 0.45 ratio). Default 640x480 after 270° rotation becomes
-                // 480x640 (0.75 ratio) — too wide, causing landmark coordinate mismatch.
-                // 720x1280 gives 0.56 ratio, much closer to screen proportions.
                 .setTargetResolution(android.util.Size(720, 1280))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build().also {
@@ -85,7 +117,10 @@ fun AdViewingScreen(
                 )
             } catch (e: Exception) { e.printStackTrace() }
         }, ContextCompat.getMainExecutor(context))
-        onDispose { cameraExecutor.shutdown() }
+        onDispose {
+            gazeViewModel.gazeRecordingActive = false
+            cameraExecutor.shutdown()
+        }
     }
 
     if (showEndConfirm) {
@@ -106,6 +141,10 @@ fun AdViewingScreen(
                     onClick = {
                         showEndConfirm = false
                         sessionEnded   = true
+                        gazeViewModel.gazeRecordingActive = false
+                        if (adBoundsMeasured) {
+                            gazeViewModel.filterGazeToAdBounds(adLeft, adTop, adRight, adBottom)
+                        }
                         onSessionEnd()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636))
@@ -121,76 +160,34 @@ fun AdViewingScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF1A1A2E), Color(0xFF16213E), Color(0xFF0F3460)
-                        )
-                    )
-                )
-        )
-
-        Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Box(
+        if (adDownloadUrl != null) {
+            AsyncImage(
+                model = adDownloadUrl,
+                contentDescription = "Advertisement",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .fillMaxWidth().height(60.dp)
-                    .background(Color(0xFFE94560), RoundedCornerShape(8.dp)),
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        val pos  = coords.positionInRoot()
+                        adLeft   = pos.x
+                        adTop    = pos.y
+                        adRight  = pos.x + coords.size.width
+                        adBottom = pos.y + coords.size.height
+                        adBoundsMeasured = true
+                    }
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                Text("BRAND NAME", color = Color.White,
-                    fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth().height(200.dp)
-                    .background(Color(0xFF533483), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🖼", fontSize = 64.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Product Image Here",
-                        color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+                if (adMaterialId.isNotBlank()) {
+                    CircularProgressIndicator(color = Color(0xFF58A6FF))
                 }
             }
-
-            Text(
-                "Discover Something Amazing Today",
-                color = Color.White, fontSize = 24.sp,
-                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-            )
-
-            Text(
-                "Experience the difference with our premium product. Limited time offer!",
-                color = Color.White.copy(alpha = 0.8f),
-                fontSize = 14.sp, textAlign = TextAlign.Center
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth().height(56.dp)
-                    .background(Color(0xFFE94560), RoundedCornerShape(28.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("SHOP NOW", color = Color.White,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Text(
-                "Terms and conditions apply.",
-                color = Color.White.copy(alpha = 0.4f),
-                fontSize = 10.sp, textAlign = TextAlign.Center
-            )
         }
 
+        // HUD overlay
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -213,9 +210,12 @@ fun AdViewingScreen(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    if (faceDetected) "● ${gazeViewModel.gazeBuffer.size()} pts"
+                    if (!gazeRecordingActive) "● Settling..."
+                    else if (faceDetected) "● ${gazeViewModel.gazeBuffer.size()} pts"
                     else "● No face",
-                    color = if (faceDetected) Color(0xFF3FB950) else Color(0xFFF0883E),
+                    color = if (!gazeRecordingActive) Color(0xFF8B949E)
+                    else if (faceDetected) Color(0xFF3FB950)
+                    else Color(0xFFF0883E),
                     fontSize = 12.sp
                 )
             }
@@ -230,7 +230,7 @@ fun AdViewingScreen(
         }
 
         AnimatedVisibility(
-            visible = showFaceLostBanner,
+            visible = showFaceLostBanner && gazeRecordingActive,
             enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
             exit  = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -255,12 +255,8 @@ fun AdViewingScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color(0x99000000))
-                    )
-                )
-                .padding(bottom = 40.dp, top = 24.dp),
+                .background(Color(0x66000000))
+                .padding(bottom = 40.dp, top = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             if (showEndButton) {
@@ -280,7 +276,7 @@ fun AdViewingScreen(
             } else {
                 Text(
                     "Session ends in ${MIN_VIEWING_SECONDS - elapsedSeconds}s",
-                    color = Color.White.copy(alpha = 0.4f),
+                    color = Color.White.copy(alpha = 0.5f),
                     fontSize = 11.sp
                 )
             }

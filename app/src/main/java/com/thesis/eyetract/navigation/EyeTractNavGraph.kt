@@ -25,7 +25,7 @@ object EyeTractRoutes {
     const val CONSENT        = "consent/{participantCode}/{adMaterialId}"
     const val CALIBRATION    = "calibration/{participantCode}/{adMaterialId}"
     const val AD_VIEWING     = "ad_viewing/{sessionId}/{adMaterialId}"
-    const val HEATMAP_RESULT = "heatmap_result/{sessionId}"
+    const val HEATMAP_RESULT = "heatmap_result/{sessionId}/{adMaterialId}"  // ← added adMaterialId
     const val SESSION_SAVED  = "session_saved/{sessionId}"
 
     fun consent(participantCode: String, adMaterialId: String) =
@@ -34,8 +34,8 @@ object EyeTractRoutes {
         "calibration/$participantCode/$adMaterialId"
     fun adViewing(sessionId: String, adMaterialId: String) =
         "ad_viewing/$sessionId/$adMaterialId"
-    fun heatmapResult(sessionId: String) =
-        "heatmap_result/$sessionId"
+    fun heatmapResult(sessionId: String, adMaterialId: String) =  // ← added param
+        "heatmap_result/$sessionId/$adMaterialId"
     fun sessionSaved(sessionId: String) =
         "session_saved/$sessionId"
 }
@@ -45,8 +45,6 @@ fun EyeTractNavGraph(
     navController: NavHostController = rememberNavController(),
     startDestination: String = EyeTractRoutes.LOGIN
 ) {
-    // Single shared ViewModel for the entire session flow
-    // Calibration → AdViewing → Heatmap all share the same gaze data
     val gazeViewModel: GazeViewModel = viewModel()
 
     NavHost(navController = navController, startDestination = startDestination) {
@@ -67,7 +65,8 @@ fun EyeTractNavGraph(
                     navController.navigate(EyeTractRoutes.NEW_SESSION)
                 },
                 onSessionClick = { sessionId ->
-                    navController.navigate(EyeTractRoutes.heatmapResult(sessionId))
+                    // Home viewing past sessions — no ad overlay needed, pass empty
+                    navController.navigate(EyeTractRoutes.heatmapResult(sessionId, ""))
                 },
                 onLogout = {
                     navController.navigate(EyeTractRoutes.LOGIN) {
@@ -123,8 +122,8 @@ fun EyeTractNavGraph(
             val participantCode = backStackEntry.arguments?.getString("participantCode") ?: ""
             val adMaterialId    = backStackEntry.arguments?.getString("adMaterialId") ?: ""
             CalibrationScreen(
-                participantCode    = participantCode,
-                adMaterialId       = adMaterialId,
+                participantCode     = participantCode,
+                adMaterialId        = adMaterialId,
                 onCalibrationPassed = { sessionId ->
                     navController.navigate(
                         EyeTractRoutes.adViewing(sessionId, adMaterialId)
@@ -135,7 +134,7 @@ fun EyeTractNavGraph(
                     }
                 },
                 onCalibrationFailed = { },
-                gazeViewModel = gazeViewModel  // shared instance
+                gazeViewModel = gazeViewModel
             )
         }
 
@@ -149,42 +148,49 @@ fun EyeTractNavGraph(
             val sessionId    = backStackEntry.arguments?.getString("sessionId") ?: ""
             val adMaterialId = backStackEntry.arguments?.getString("adMaterialId") ?: ""
             AdViewingScreen(
-                sessionId     = sessionId,
-                adMaterialId  = adMaterialId,
-                onSessionEnd  = {
-                    navController.navigate(EyeTractRoutes.heatmapResult(sessionId)) {
+                sessionId    = sessionId,
+                adMaterialId = adMaterialId,
+                onSessionEnd = {
+                    navController.navigate(
+                        EyeTractRoutes.heatmapResult(sessionId, adMaterialId)  // ← passes adMaterialId
+                    ) {
                         popUpTo(EyeTractRoutes.AD_VIEWING.split("/")[0]) { inclusive = true }
                     }
                 },
-                gazeViewModel = gazeViewModel  // shared instance
+                gazeViewModel = gazeViewModel
             )
         }
 
         composable(
             route = EyeTractRoutes.HEATMAP_RESULT,
             arguments = listOf(
-                navArgument("sessionId") { type = NavType.StringType }
+                navArgument("sessionId")    { type = NavType.StringType },
+                navArgument("adMaterialId") { type = NavType.StringType }  // ← new
             )
         ) { backStackEntry ->
-            val sessionId = backStackEntry.arguments?.getString("sessionId") ?: ""
+            val sessionId    = backStackEntry.arguments?.getString("sessionId") ?: ""
+            val adMaterialId = backStackEntry.arguments?.getString("adMaterialId") ?: ""
             HeatmapResultScreen(
-                sessionId     = sessionId,
+                sessionId    = sessionId,
+                adMaterialId = adMaterialId,                                // ← new
                 onSaveAndSync = {
                     navController.navigate(EyeTractRoutes.sessionSaved(sessionId)) {
-                        popUpTo(EyeTractRoutes.heatmapResult(sessionId)) { inclusive = true }
+                        popUpTo(
+                            EyeTractRoutes.heatmapResult(sessionId, adMaterialId)
+                        ) { inclusive = true }
                     }
                 },
-                onNewSession  = {
+                onNewSession = {
                     navController.navigate(EyeTractRoutes.NEW_SESSION) {
                         popUpTo(EyeTractRoutes.HOME) { inclusive = false }
                     }
                 },
-                onHome        = {
+                onHome = {
                     navController.navigate(EyeTractRoutes.HOME) {
                         popUpTo(EyeTractRoutes.HOME) { inclusive = true }
                     }
                 },
-                gazeViewModel = gazeViewModel  // shared instance
+                gazeViewModel = gazeViewModel
             )
         }
 
@@ -196,7 +202,7 @@ fun EyeTractNavGraph(
         ) { backStackEntry ->
             val sessionId = backStackEntry.arguments?.getString("sessionId") ?: ""
             SessionSavedScreen(
-                sessionId        = sessionId,
+                sessionId          = sessionId,
                 onStartNextSession = {
                     navController.navigate(EyeTractRoutes.NEW_SESSION) {
                         popUpTo(EyeTractRoutes.HOME) { inclusive = false }

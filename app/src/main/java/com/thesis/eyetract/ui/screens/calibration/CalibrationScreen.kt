@@ -115,6 +115,7 @@ fun CalibrationScreen(
     var retryKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(retryKey) {
+        gazeViewModel.resetCalibration()
         var pointIndex = 0
         while (pointIndex < totalPoints) {
             currentPoint = pointIndex

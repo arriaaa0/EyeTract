@@ -21,6 +21,11 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
     val gazeBuffer                 = GazeCoordinateBuffer()
     private var faceLandmarker: FaceLandmarkerHelper? = null
 
+    // Controls whether onLandmarks() adds points to gazeBuffer.
+    // Set to true after gaze settle delay in AdViewingScreen.
+    // Set to false when AdViewingScreen disposes.
+    @Volatile var gazeRecordingActive: Boolean = false
+
     private val _gazePoint = MutableStateFlow<GazePredictor.GazePoint?>(null)
     val gazePoint: StateFlow<GazePredictor.GazePoint?> = _gazePoint
 
@@ -50,7 +55,6 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
         faceLandmarker = FaceLandmarkerHelper(getApplication(), this)
     }
 
-    // Called from CalibrationScreen before computeCalibration() runs
     fun setCalibrationScreenSize(w: Float, h: Float) {
         calibrationManager.setScreenSize(w, h)
     }
@@ -91,7 +95,10 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
                         )
                     )
                 }
-                gazeBuffer.add(it.x, it.y)
+                // Only add to buffer when AdViewingScreen has enabled recording
+                if (gazeRecordingActive) {
+                    gazeBuffer.add(it.x, it.y)
+                }
             }
         }
     }
@@ -115,8 +122,6 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
         return success
     }
 
-    // dotIndex is which calibration dot (0–8) this sample belongs to.
-    // Passed through to CalibrationManager for per-dot outlier filtering.
     fun recordCalibrationSample(screenX: Float, screenY: Float, dotIndex: Int = -1) {
         val coords = lastEyeCoords ?: run {
             Log.w("EyeTract_Cal", "recordCalibrationSample skipped — lastEyeCoords is null")
@@ -153,7 +158,18 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
         logCounter                    = 0
     }
 
-    fun purgeGazeBuffer() { gazeBuffer.purge() }
+    fun purgeGazeBuffer() {
+        gazeBuffer.purge()
+    }
+
+    fun filterGazeToAdBounds(adLeft: Float, adTop: Float, adRight: Float, adBottom: Float) {
+        gazeBuffer.filterInPlace { sample ->
+            sample.x >= adLeft && sample.x <= adRight &&
+                    sample.y >= adTop  && sample.y <= adBottom
+        }
+        Log.d("EyeTract", "filterGazeToAdBounds: kept ${gazeBuffer.size()} points within ad rect " +
+                "[${adLeft.toInt()},${adTop.toInt()}] → [${adRight.toInt()},${adBottom.toInt()}]")
+    }
 
     override fun onCleared() {
         super.onCleared()
