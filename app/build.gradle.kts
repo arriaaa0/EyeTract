@@ -3,6 +3,13 @@
 // Face Mesh · SQLite + SQLCipher · Firebase · JUnit · Jetpack Compose
 // ────────────────────────────────────────────────────────────────────────────
 
+import java.util.Properties
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) load(file.inputStream())
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -24,6 +31,13 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Exposes db_password from local.properties as BuildConfig.DB_PASSWORD
+        buildConfigField(
+            "String",
+            "DB_PASSWORD",
+            "\"${localProperties.getProperty("db_password", "eyetract2026")}\""
+        )
     }
 
     buildTypes {
@@ -51,6 +65,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true  // needed for BuildConfig.DB_PASSWORD
     }
 
     // Allows android.util.Log and other Android stubs to return default values

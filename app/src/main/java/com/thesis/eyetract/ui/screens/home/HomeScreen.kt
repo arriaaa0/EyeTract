@@ -1,19 +1,25 @@
 package com.thesis.eyetract.ui.screens.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.ktx.Firebase
+import com.thesis.eyetract.BuildConfig
+import com.thesis.eyetract.data.DatabaseHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -22,9 +28,17 @@ fun HomeScreen(
     onSessionClick: (sessionId: String) -> Unit,
     onLogout: () -> Unit
 ) {
+    val context     = LocalContext.current
     val auth        = remember { Firebase.auth }
     val adminEmail  = auth.currentUser?.email ?: "Admin"
     var showLogoutDialog by remember { mutableStateOf(false) }
+
+    // Load sessions from SQLCipher
+    var sessions by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
+        sessions = db.getAllSessions()
+    }
 
     if (showLogoutDialog) {
         AlertDialog(
@@ -125,36 +139,110 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // ── Session list — wired by teammate (SQLCipher + Firebase sync) ──
-            // TODO: Replace this placeholder with LazyColumn of past sessions
-            // Each item calls onSessionClick(sessionId) to view heatmap
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(Color(0xFF161B22), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            // ── Session list — wired to SQLCipher SESSION table ──
+            if (sessions.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .background(Color(0xFF161B22), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "No sessions yet",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        "Tap '+ New' to start a session",
-                        color = Color(0xFF8B949E),
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "No sessions yet",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Tap '+ New' to start a session",
+                            color = Color(0xFF8B949E),
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(sessions) { session ->
+                        SessionRow(
+                            session = session,
+                            onClick = {
+                                val sessionId = session["session_id"] ?: ""
+                                if (sessionId.isNotBlank()) onSessionClick(sessionId)
+                            }
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(80.dp))
+        }
+    }
+}
+
+@Composable
+fun SessionRow(
+    session: Map<String, String>,
+    onClick: () -> Unit
+) {
+    val sessionId      = session["session_id"] ?: "—"
+    val participantCode = session["participant_code"]?.ifBlank { "—" } ?: "—"
+    val adMaterialId   = session["ad_material_id"]?.ifBlank { "—" } ?: "—"
+    val dateConducted  = session["date_conducted"]?.ifBlank { "—" } ?: "—"
+    val synced         = session["synced"] == "1"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF161B22), RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = participantCode,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = adMaterialId,
+                color = Color(0xFF8B949E),
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = dateConducted,
+                color = Color(0xFF8B949E),
+                fontSize = 11.sp
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .background(
+                    if (synced) Color(0xFF238636) else Color(0xFF9E6A03),
+                    RoundedCornerShape(6.dp)
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (synced) "✓ Synced" else "Pending",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
