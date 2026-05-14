@@ -53,6 +53,15 @@ android {
         compose = true
     }
 
+    // Allows android.util.Log and other Android stubs to return default values
+    // in JUnit tests instead of throwing RuntimeException.
+    // Does NOT affect the running app — only JUnit behavior.
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
+
     // Exclude conflicting META-INF files from MediaPipe / TFLite transitive deps
     packaging {
         resources {

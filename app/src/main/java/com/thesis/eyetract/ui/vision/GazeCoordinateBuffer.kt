@@ -43,10 +43,9 @@ class GazeCoordinateBuffer {
     fun hasEnoughData(): Boolean = buffer.size >= 30
 
     /**
-     * Removes all samples that do not satisfy the predicate.
-     * Used to filter gaze points to the actual ad image bounds
-     * after ContentScale.Fit letterboxing — removes points that
-     * landed in the black bars above/below the ad.
+     * Filters the buffer in-place, keeping only samples that match the predicate.
+     * Used to remove gaze points outside the ad image bounds before heatmap generation,
+     * so black bar areas (ContentScale.Fit letterboxing) don't appear in the heatmap.
      */
     fun filterInPlace(predicate: (GazeSample) -> Boolean) {
         buffer.retainAll(predicate)
