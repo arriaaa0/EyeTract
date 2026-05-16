@@ -1,7 +1,6 @@
 package com.thesis.eyetract.ui.screens.heatmap
 
 import android.graphics.Bitmap
-import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,18 +31,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
-import com.google.firebase.storage.ktx.storage
-import com.thesis.eyetract.BuildConfig
-import com.thesis.eyetract.data.DatabaseHelper
 import com.thesis.eyetract.ui.viewmodel.GazeViewModel
 import com.thesis.eyetract.ui.vision.HeatmapGenerator
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
-import java.io.ByteArrayOutputStream
-import java.text.SimpleDateFormat
-import java.util.*
-
-private const val TAG = "EyeTract_Sync"
 
 @Composable
 fun HeatmapResultScreen(
@@ -52,9 +44,10 @@ fun HeatmapResultScreen(
     onHome: () -> Unit,
     gazeViewModel: GazeViewModel = viewModel()
 ) {
-    val context = LocalContext.current
-    val scrollState = rememberScrollState()
-    val gazeSamples = remember { gazeViewModel.getGazeSnapshot() }
+    val context       = LocalContext.current
+    val density       = LocalDensity.current
+    val scrollState   = rememberScrollState()
+    val gazeSamples   = remember { gazeViewModel.getGazeSnapshot() }
 
     var isSyncing      by remember { mutableStateOf(false) }
     var isSynced       by remember { mutableStateOf(false) }
@@ -63,6 +56,11 @@ fun HeatmapResultScreen(
     var boxH           by remember { mutableIntStateOf(0) }
     var showFullScreen by remember { mutableStateOf(false) }
     var adDownloadUrl  by remember { mutableStateOf<String?>(null) }
+
+    var adLeft   by remember { mutableIntStateOf(0) }
+    var adTop    by remember { mutableIntStateOf(0) }
+    var adRight  by remember { mutableIntStateOf(0) }
+    var adBottom by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(adMaterialId) {
         if (adMaterialId.isNotBlank()) {
@@ -77,17 +75,20 @@ fun HeatmapResultScreen(
         }
     }
 
+    val adW = adRight - adLeft
+    val adH = adBottom - adTop
+
     val scaledSamples = gazeSamples.map {
         it.copy(
-            x = it.x / 720f * boxW,
-            y = it.y / 1604f * boxH
+            x = it.x / 720f * adW,
+            y = it.y / 1604f * adH
         )
     }
 
-    val heatmapBitmap: Bitmap? by remember(boxW, boxH) {
+    val heatmapBitmap: Bitmap? by remember(adRight, adBottom) {
         derivedStateOf {
-            if (boxW > 0 && boxH > 0 && scaledSamples.isNotEmpty())
-                HeatmapGenerator.generate(scaledSamples, boxW, boxH)
+            if (adW > 0 && adH > 0 && scaledSamples.isNotEmpty())
+                HeatmapGenerator.generate(scaledSamples, adW, adH)
             else null
         }
     }
@@ -116,6 +117,40 @@ fun HeatmapResultScreen(
         Color(0xFFFF4444), Color(0xFFFF8800),
         Color(0xFFFFFF00), Color(0xFF0088FF)
     )
+
+    // ── Save & Sync trigger — uses viewModelScope so navigation
+    // does NOT cancel the coroutine (fixes "scope left composition" error)
+    LaunchedEffect(isSyncing) {
+        if (!isSyncing) return@LaunchedEffect
+        gazeViewModel.saveAndSync(
+            context        = context,
+            sessionId      = sessionId,
+            adMaterialId   = adMaterialId,
+            durationInt    = durationInt,
+            gazeSampleSize = gazeSamples.size,
+            topZone        = topZone,
+            aoiStats       = aoiStats,
+            heatmapBitmap  = heatmapBitmap,
+            onSuccess = {
+                isSyncing = false
+                isSynced  = true
+                // Small delay so user sees the "✓ Saved & Synced" state
+                // then navigate — viewModelScope keeps running after navigate
+            },
+            onError = { msg ->
+                syncError = "Sync failed: $msg"
+                isSyncing = false
+            }
+        )
+    }
+
+    // Navigate after sync completes
+    LaunchedEffect(isSynced) {
+        if (isSynced) {
+            kotlinx.coroutines.delay(1000)
+            onSaveAndSync()
+        }
+    }
 
     if (showFullScreen) {
         Dialog(
@@ -201,8 +236,16 @@ fun HeatmapResultScreen(
                     AsyncImage(
                         model = adDownloadUrl,
                         contentDescription = "Advertisement",
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { coords ->
+                                val pos  = coords.positionInParent()
+                                adLeft   = pos.x.toInt()
+                                adTop    = pos.y.toInt()
+                                adRight  = (pos.x + coords.size.width).toInt()
+                                adBottom = (pos.y + coords.size.height).toInt()
+                            }
                     )
                 } else if (gazeSamples.isEmpty()) {
                     Box(
@@ -220,15 +263,23 @@ fun HeatmapResultScreen(
                     }
                 }
 
-                if (heatmapBitmap != null) {
+                if (heatmapBitmap != null && adW > 0 && adH > 0) {
                     Image(
                         bitmap = heatmapBitmap!!.asImageBitmap(),
                         contentDescription = "Attention heatmap",
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .size(
+                                width  = with(density) { adW.toDp() },
+                                height = with(density) { adH.toDp() }
+                            )
+                            .offset(
+                                x = with(density) { adLeft.toDp() },
+                                y = with(density) { adTop.toDp() }
+                            ),
                         contentScale = ContentScale.FillBounds,
                         alpha = 0.72f
                     )
-                } else if (gazeSamples.isNotEmpty() && (boxW == 0 || boxH == 0)) {
+                } else if (gazeSamples.isNotEmpty() && (adRight == 0 || adBottom == 0)) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -357,7 +408,6 @@ fun HeatmapResultScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Show sync error if any
             if (syncError != null) {
                 Text(
                     text = "⚠ $syncError",
@@ -399,103 +449,6 @@ fun HeatmapResultScreen(
                     color = Color(0xFF1F6FEB),
                     trackColor = Color(0xFF161B22)
                 )
-                LaunchedEffect(isSyncing) {
-                    try {
-                        val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
-                        val dateStr = SimpleDateFormat(
-                            "yyyy-MM-dd HH:mm:ss", Locale.getDefault()
-                        ).format(Date())
-
-                        // ── Step 1: Save SESSION to SQLCipher ──────────────
-                        Log.d(TAG, "Saving session $sessionId to SQLCipher")
-                        db.insertSession(
-                            sessionId        = sessionId,
-                            participantCode  = "",
-                            adMaterialId     = adMaterialId,
-                            participantGroup = "",
-                            dateConducted    = dateStr,
-                            durationSeconds  = durationInt,
-                            totalGazePoints  = gazeSamples.size,
-                            calibrationSuccess = 1
-                        )
-
-                        // ── Step 2: Save HEATMAP_OUTPUT to SQLCipher ───────
-                        Log.d(TAG, "Saving heatmap stats to SQLCipher")
-                        val zone1 = aoiStats.getOrNull(0)
-                        val zone2 = aoiStats.getOrNull(1)
-                        val zone3 = aoiStats.getOrNull(2)
-                        val zone4 = aoiStats.getOrNull(3)
-                        db.insertHeatmapOutput(
-                            sessionId          = sessionId,
-                            topZone            = topZone,
-                            zone1Label         = zone1?.label ?: "",
-                            zone1Percent       = zone1?.percent ?: 0,
-                            zone2Label         = zone2?.label ?: "",
-                            zone2Percent       = zone2?.percent ?: 0,
-                            zone3Label         = zone3?.label ?: "",
-                            zone3Percent       = zone3?.percent ?: 0,
-                            zone4Label         = zone4?.label ?: "",
-                            zone4Percent       = zone4?.percent ?: 0,
-                            firebaseStoragePath = "heatmaps/$sessionId.png"
-                        )
-
-                        // ── Step 3: Upload heatmap PNG to Firebase Storage ─
-                        Log.d(TAG, "Uploading heatmap to Firebase Storage")
-                        val storagePath = "heatmaps/$sessionId.png"
-                        if (heatmapBitmap != null) {
-                            val baos = ByteArrayOutputStream()
-                            heatmapBitmap!!.compress(Bitmap.CompressFormat.PNG, 100, baos)
-                            val imageBytes = baos.toByteArray()
-                            val storageRef = Firebase.storage.reference.child(storagePath)
-                            storageRef.putBytes(imageBytes).await()
-                            Log.d(TAG, "Heatmap uploaded to $storagePath")
-                        } else {
-                            Log.d(TAG, "No heatmap bitmap — skipping Storage upload")
-                        }
-
-                        // ── Step 4: Write to Firestore sessions collection ─
-                        Log.d(TAG, "Writing session metadata to Firestore")
-                        val sessionData = hashMapOf(
-                            "sessionId"          to sessionId,
-                            "adMaterialId"       to adMaterialId,
-                            "dateConducted"      to dateStr,
-                            "durationSeconds"    to durationInt,
-                            "totalGazePoints"    to gazeSamples.size,
-                            "topZone"            to topZone,
-                            "zone1Label"         to (zone1?.label ?: ""),
-                            "zone1Percent"       to (zone1?.percent ?: 0),
-                            "zone2Label"         to (zone2?.label ?: ""),
-                            "zone2Percent"       to (zone2?.percent ?: 0),
-                            "zone3Label"         to (zone3?.label ?: ""),
-                            "zone3Percent"       to (zone3?.percent ?: 0),
-                            "zone4Label"         to (zone4?.label ?: ""),
-                            "zone4Percent"       to (zone4?.percent ?: 0),
-                            "heatmapStoragePath" to storagePath,
-                            "calibrationSuccess" to true
-                        )
-                        Firebase.firestore
-                            .collection("sessions")
-                            .document(sessionId)
-                            .set(sessionData)
-                            .await()
-                        Log.d(TAG, "Firestore write complete for session $sessionId")
-
-                        // ── Step 5: Mark both records synced ───────────────
-                        db.markSessionSynced(sessionId)
-                        db.markHeatmapSynced(sessionId)
-                        Log.d(TAG, "SQLCipher records marked synced")
-
-                        isSyncing = false
-                        isSynced  = true
-                        delay(1000)
-                        onSaveAndSync()
-
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Save & Sync failed: ${e.message}")
-                        syncError = "Sync failed: ${e.message}"
-                        isSyncing = false
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

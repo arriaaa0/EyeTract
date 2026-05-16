@@ -1,17 +1,34 @@
 package com.thesis.eyetract.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.ktx.firestore
+import com.google.firebase.ktx.Firebase
+import com.google.firebase.storage.ktx.storage
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarkerResult
+import com.thesis.eyetract.BuildConfig
+import com.thesis.eyetract.data.DatabaseHelper
 import com.thesis.eyetract.ui.vision.CalibrationManager
 import com.thesis.eyetract.ui.vision.FaceLandmarkerHelper
 import com.thesis.eyetract.ui.vision.GazeCoordinateBuffer
 import com.thesis.eyetract.ui.vision.GazePredictor
+import com.thesis.eyetract.ui.vision.HeatmapGenerator
 import com.thesis.eyetract.ui.vision.PupilCoordinateExtractor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class GazeViewModel(application: Application) : AndroidViewModel(application),
     FaceLandmarkerHelper.LandmarkListener {
@@ -169,6 +186,135 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
         }
         Log.d("EyeTract", "filterGazeToAdBounds: kept ${gazeBuffer.size()} points within ad rect " +
                 "[${adLeft.toInt()},${adTop.toInt()}] → [${adRight.toInt()},${adBottom.toInt()}]")
+    }
+
+    /**
+     * Saves session data to SQLCipher and syncs to Firebase.
+     * Uses viewModelScope so navigation away from HeatmapResultScreen
+     * does NOT cancel this coroutine — fixes the coroutine scope cancellation bug.
+     */
+    fun saveAndSync(
+        context: Context,
+        sessionId: String,
+        adMaterialId: String,
+        durationInt: Int,
+        gazeSampleSize: Int,
+        topZone: String,
+        aoiStats: List<HeatmapGenerator.AoiResult>,
+        heatmapBitmap: Bitmap?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
+                val dateStr = SimpleDateFormat(
+                    "yyyy-MM-dd HH:mm:ss", Locale.getDefault()
+                ).format(Date())
+
+                // Determine participant group from sessionId prefix
+                val group = when {
+                    sessionId.startsWith("LZD") -> "Group A"
+                    sessionId.startsWith("CVG") -> "Group B"
+                    sessionId.startsWith("MCD") -> "Group C"
+                    else -> "Unknown"
+                }
+
+                val zone1 = aoiStats.getOrNull(0)
+                val zone2 = aoiStats.getOrNull(1)
+                val zone3 = aoiStats.getOrNull(2)
+                val zone4 = aoiStats.getOrNull(3)
+                val storagePath = "heatmaps/$sessionId.png"
+
+                // ── Step 1: Save SESSION to SQLCipher ──────────────────────
+                db.insertSession(
+                    sessionId          = sessionId,
+                    participantCode    = sessionId,
+                    adMaterialId       = adMaterialId,
+                    participantGroup   = group,
+                    dateConducted      = dateStr,
+                    durationSeconds    = durationInt,
+                    totalGazePoints    = gazeSampleSize,
+                    calibrationSuccess = 1
+                )
+                Log.d("EyeTract_Sync", "SESSION saved to SQLCipher: $sessionId")
+
+                // ── Step 2: Save HEATMAP_OUTPUT to SQLCipher ──────────────
+                db.insertHeatmapOutput(
+                    sessionId           = sessionId,
+                    topZone             = topZone,
+                    zone1Label          = zone1?.label ?: "",
+                    zone1Percent        = zone1?.percent ?: 0,
+                    zone2Label          = zone2?.label ?: "",
+                    zone2Percent        = zone2?.percent ?: 0,
+                    zone3Label          = zone3?.label ?: "",
+                    zone3Percent        = zone3?.percent ?: 0,
+                    zone4Label          = zone4?.label ?: "",
+                    zone4Percent        = zone4?.percent ?: 0,
+                    firebaseStoragePath = storagePath
+                )
+                Log.d("EyeTract_Sync", "HEATMAP_OUTPUT saved to SQLCipher: $sessionId")
+
+                // ── Step 3: Upload heatmap PNG to Firebase Storage ─────────
+                if (heatmapBitmap != null) {
+                    val baos = ByteArrayOutputStream()
+                    heatmapBitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                    val imageBytes = baos.toByteArray()
+                    val storageRef = Firebase.storage.reference.child(storagePath)
+                    storageRef.putBytes(imageBytes).await()
+                    Log.d("EyeTract_Sync", "Heatmap PNG uploaded to Firebase Storage: $storagePath")
+                } else {
+                    Log.d("EyeTract_Sync", "No heatmap bitmap — skipping Storage upload")
+                }
+
+                // ── Step 4: Write session metadata to Firestore ────────────
+                val sessionData = hashMapOf(
+                    "sessionId"        to sessionId,
+                    "participantCode"  to sessionId,
+                    "adMaterialId"     to adMaterialId,
+                    "participantGroup" to group,
+                    "dateConducted"    to dateStr,
+                    "durationSeconds"  to durationInt,
+                    "totalGazePoints"  to gazeSampleSize,
+                    "topZone"          to topZone,
+                    "heatmapPath"      to storagePath,
+                    "aoiZone1Label"    to (zone1?.label ?: ""),
+                    "aoiZone1Percent"  to (zone1?.percent ?: 0),
+                    "aoiZone2Label"    to (zone2?.label ?: ""),
+                    "aoiZone2Percent"  to (zone2?.percent ?: 0),
+                    "aoiZone3Label"    to (zone3?.label ?: ""),
+                    "aoiZone3Percent"  to (zone3?.percent ?: 0),
+                    "aoiZone4Label"    to (zone4?.label ?: ""),
+                    "aoiZone4Percent"  to (zone4?.percent ?: 0)
+                )
+                Firebase.firestore
+                    .collection("sessions")
+                    .document(sessionId)
+                    .set(sessionData)
+                    .await()
+                Log.d("EyeTract_Sync", "Session written to Firestore: $sessionId")
+
+                // ── Step 5: Mark as synced in SQLCipher ───────────────────
+                db.markSessionSynced(sessionId)
+                db.markHeatmapSynced(sessionId)
+                Log.d("EyeTract_Sync", "Marked synced in SQLCipher: $sessionId")
+
+                // ── Step 6: Purge gaze buffer (R.A. 10173 compliance) ──────
+                gazeBuffer.purge()
+                Log.d("EyeTract_Sync", "Gaze buffer purged after sync")
+
+                // Callback on main thread
+                withContext(Dispatchers.Main) {
+                    onSuccess()
+                }
+
+            } catch (e: Exception) {
+                Log.e("EyeTract_Sync", "saveAndSync failed: ${e.message}", e)
+                withContext(Dispatchers.Main) {
+                    onError(e.message ?: "Unknown error")
+                }
+            }
+        }
     }
 
     override fun onCleared() {
