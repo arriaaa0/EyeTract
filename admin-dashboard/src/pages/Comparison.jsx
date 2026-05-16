@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import { db } from "../firebase";
+import { ref, getDownloadURL } from "firebase/storage";
+import { storage } from "../firebase";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
@@ -20,14 +22,30 @@ export default function Comparison() {
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const q = query(collection(db, "sessions"), orderBy("date", "desc"));
+        const q = query(collection(db, "sessions"), orderBy("dateConducted", "desc"));
         const snapshot = await getDocs(q);
         const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-        setSessions(data);
-        if (data.length >= 2) {
-          setSelectedIds([data[0].id, data[1].id]);
-        } else if (data.length === 1) {
-          setSelectedIds([data[0].id]);
+
+        // Resolve heatmap download URLs from Storage paths
+        const dataWithUrls = await Promise.all(
+          data.map(async (session) => {
+            if (session.heatmapPath) {
+              try {
+                const url = await getDownloadURL(ref(storage, session.heatmapPath));
+                return { ...session, heatmapUrl: url };
+              } catch {
+                return session;
+              }
+            }
+            return session;
+          })
+        );
+
+        setSessions(dataWithUrls);
+        if (dataWithUrls.length >= 2) {
+          setSelectedIds([dataWithUrls[0].id, dataWithUrls[1].id]);
+        } else if (dataWithUrls.length === 1) {
+          setSelectedIds([dataWithUrls[0].id]);
         }
       } catch (err) {
         console.error("Failed to fetch sessions:", err);
@@ -53,30 +71,29 @@ export default function Comparison() {
   const hasMixedAds = adSet.size > 1;
 
   const aggregatedMetrics = selectedSessions.length > 0 ? (() => {
-  // Collect all unique zone labels across selected sessions
-  const allZones = new Set();
-      selectedSessions.forEach((s) => {
-        for (let i = 1; i <= 4; i++) {
-          if (s[`aoiZone${i}Label`]) allZones.add(s[`aoiZone${i}Label`]);
-        }
-      });
+    const allZones = new Set();
+    selectedSessions.forEach((s) => {
+      for (let i = 1; i <= 4; i++) {
+        if (s[`aoiZone${i}Label`]) allZones.add(s[`aoiZone${i}Label`]);
+      }
+    });
 
-      return Array.from(allZones).map((zone) => {
-        const percents = selectedSessions.map((s) => {
-          for (let i = 1; i <= 4; i++) {
-            if (s[`aoiZone${i}Label`] === zone) return s[`aoiZone${i}Percent`] || 0;
-          }
-          return 0;
-        });
-        const avgAttention = Math.round(percents.reduce((a, b) => a + b, 0) / selectedSessions.length);
-        return {
-          zone,
-          avgAttention,
-          avgDwell: "N/A",
-          sessionsIncluded: selectedSessions.length,
-        };
+    return Array.from(allZones).map((zone) => {
+      const percents = selectedSessions.map((s) => {
+        for (let i = 1; i <= 4; i++) {
+          if (s[`aoiZone${i}Label`] === zone) return s[`aoiZone${i}Percent`] || 0;
+        }
+        return 0;
       });
-    })() : [];
+      const avgAttention = Math.round(percents.reduce((a, b) => a + b, 0) / selectedSessions.length);
+      return {
+        zone,
+        avgAttention,
+        avgDwell: "N/A",
+        sessionsIncluded: selectedSessions.length,
+      };
+    });
+  })() : [];
 
   const topZone =
     aggregatedMetrics.length > 0
@@ -217,17 +234,21 @@ export default function Comparison() {
                     />
                   ) : (
                     <div
-                      className="absolute inset-0"
+                      className="absolute inset-0 flex items-end justify-center pb-3"
                       style={{
                         background:
                           "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
                       }}
-                    />
+                    >
+                      <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full">
+                        Heatmap not yet available
+                      </p>
+                    </div>
                   )}
                 </div>
                 <p className="text-center text-sm text-[#6B7280]">
                   <span className="font-mono">{session.participantCode}</span> •{" "}
-                  {session.date}
+                  {session.dateConducted}
                 </p>
               </div>
             ))}
@@ -235,13 +256,21 @@ export default function Comparison() {
         ) : (
           <div className="max-w-2xl mx-auto">
             <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] mb-2">
-              <div
-                className="absolute inset-0"
-                style={{
-                  background:
-                    "radial-gradient(ellipse at center, rgba(239,68,68,0.8) 0%, rgba(251,191,36,0.6) 25%, rgba(34,197,94,0.4) 50%, rgba(59,130,246,0.3) 75%, transparent 100%)",
-                }}
-              />
+              {selectedSessions[0]?.heatmapUrl ? (
+                <img
+                  src={selectedSessions[0].heatmapUrl}
+                  alt="Heatmap overlay"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      "radial-gradient(ellipse at center, rgba(239,68,68,0.8) 0%, rgba(251,191,36,0.6) 25%, rgba(34,197,94,0.4) 50%, rgba(59,130,246,0.3) 75%, transparent 100%)",
+                  }}
+                />
+              )}
             </div>
             <p className="text-center text-sm text-[#6B7280]">
               Combined overlay of {selectedSessions.length} sessions

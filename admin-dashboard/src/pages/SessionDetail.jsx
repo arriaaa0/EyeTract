@@ -18,6 +18,7 @@ export default function SessionDetail() {
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [heatmapUrl, setHeatmapUrl] = useState(null);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
+  const [adImageUrl, setAdImageUrl] = useState(null);
 
   useEffect(() => {
     const fetchSession = async () => {
@@ -27,7 +28,6 @@ export default function SessionDetail() {
           const data = { id: docSnap.id, ...docSnap.data() };
           setSession(data);
 
-          // Get heatmap download URL from Firebase Storage
           if (data.heatmapPath) {
             setHeatmapLoading(true);
             try {
@@ -36,11 +36,22 @@ export default function SessionDetail() {
               setHeatmapUrl(url);
             } catch (storageErr) {
               console.error("Failed to load heatmap image:", storageErr);
-              // Not a fatal error — just show placeholder
             } finally {
               setHeatmapLoading(false);
             }
           }
+
+          if (data.adMaterialId) {
+            try {
+              const adSnap = await getDoc(doc(db, "adMaterials", data.adMaterialId));
+              if (adSnap.exists() && adSnap.data().downloadUrl) {
+                setAdImageUrl(adSnap.data().downloadUrl);
+              }
+            } catch (adErr) {
+              console.error("Failed to load ad material image:", adErr);
+            }
+          }
+
         } else {
           setError("not_found");
         }
@@ -54,7 +65,6 @@ export default function SessionDetail() {
     fetchSession();
   }, [id]);
 
-  // Build AOI metrics array from flat mobile fields
   const buildAoiMetrics = (session) => {
     if (!session) return [];
     const metrics = [];
@@ -72,7 +82,6 @@ export default function SessionDetail() {
     return metrics;
   };
 
-  // Format duration from seconds to readable string
   const formatDuration = (seconds) => {
     if (!seconds) return "N/A";
     const m = Math.floor(seconds / 60);
@@ -167,41 +176,53 @@ export default function SessionDetail() {
               </div>
             </div>
 
-            <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center">
-              {showHeatmap ? (
-                heatmapLoading ? (
-                  <div className="text-center">
-                    <div className="w-6 h-6 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
-                    <p className="text-xs text-[#6B7280]">Loading heatmap...</p>
-                  </div>
-                ) : heatmapUrl ? (
-                  <img
-                    src={heatmapUrl}
-                    alt="Heatmap overlay"
-                    className="w-full h-full object-contain"
-                  />
+            {/* Portrait container — matches mobile screen ratio */}
+            <div className="relative w-full max-w-sm mx-auto" style={{ aspectRatio: "9/16" }}>
+              <div className="absolute inset-0 bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center">
+                {showHeatmap ? (
+                  heatmapLoading ? (
+                    <div className="text-center">
+                      <div className="w-6 h-6 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                      <p className="text-xs text-[#6B7280]">Loading heatmap...</p>
+                    </div>
+                  ) : heatmapUrl ? (
+                    <img
+                      src={heatmapUrl}
+                      alt="Heatmap overlay"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div
+                      className="absolute inset-0 flex flex-col items-center justify-center"
+                      style={{
+                        background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
+                      }}
+                    >
+                      <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full mt-auto mb-3">
+                        Heatmap preview — real image will appear once mobile app syncs
+                      </p>
+                    </div>
+                  )
                 ) : (
-                  <div
-                    className="absolute inset-0 flex flex-col items-center justify-center"
-                    style={{
-                      background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
-                    }}
-                  >
-                    <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full mt-auto mb-3">
-                      Heatmap preview — real image will appear once mobile app syncs
-                    </p>
-                  </div>
-                )
-              ) : (
-                <div className="text-center p-8">
-                  <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
-                    <span className="text-4xl">📢</span>
-                  </div>
-                  <p className="text-[#6B7280]">Advertisement Material</p>
-                  <p className="text-sm text-[#6B7280] mt-1">{session.adMaterialId}</p>
-                </div>
-              )}
+                  adImageUrl ? (
+                    <img
+                      src={adImageUrl}
+                      alt={session.adMaterialId}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-center p-8">
+                      <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
+                        <span className="text-4xl">📢</span>
+                      </div>
+                      <p className="text-[#6B7280]">Advertisement Material</p>
+                      <p className="text-sm text-[#6B7280] mt-1">{session.adMaterialId}</p>
+                    </div>
+                  )
+                )}
+              </div>
             </div>
+
             <HeatmapLegend />
           </div>
 

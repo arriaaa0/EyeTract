@@ -2,7 +2,9 @@ import { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, FileImage, FileSpreadsheet, FileText, CheckCircle } from "lucide-react";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { ref, getDownloadURL } from "firebase/storage";
 import { db } from "../firebase";
+import { storage } from "../firebase";
 import jsPDF from "jspdf";
 import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
@@ -36,7 +38,6 @@ export default function Export() {
     fetchSessions();
   }, []);
 
-  // Pre-select session and default to PDF if navigated from Session Detail
   useEffect(() => {
     if (location.state?.sessionId) {
       setScope("single");
@@ -54,61 +55,61 @@ export default function Export() {
     return sessions;
   };
 
- const exportCSV = (sessions) => {
-  const rows = [
-    [
-      "Session ID",
-      "Participant Code",
-      "Date Conducted",
-      "Advertisement",
-      "Participant Group",
-      "Duration (seconds)",
-      "Total Gaze Points",
-      "Top Zone",
-      "Zone 1 Label",
-      "Zone 1 %",
-      "Zone 2 Label",
-      "Zone 2 %",
-      "Zone 3 Label",
-      "Zone 3 %",
-      "Zone 4 Label",
-      "Zone 4 %",
-    ],
-  ];
+  const exportCSV = (sessions) => {
+    const rows = [
+      [
+        "Session ID",
+        "Participant Code",
+        "Date Conducted",
+        "Advertisement",
+        "Participant Group",
+        "Duration (seconds)",
+        "Total Gaze Points",
+        "Top Zone",
+        "Zone 1 Label",
+        "Zone 1 %",
+        "Zone 2 Label",
+        "Zone 2 %",
+        "Zone 3 Label",
+        "Zone 3 %",
+        "Zone 4 Label",
+        "Zone 4 %",
+      ],
+    ];
 
-  sessions.forEach((s) => {
-    rows.push([
-      s.sessionId || s.id,
-      s.participantCode,
-      s.dateConducted,
-      s.adMaterialId,
-      s.participantGroup || "",
-      s.durationSeconds || "",
-      s.totalGazePoints || "",
-      s.topZone || "",
-      s.aoiZone1Label || "",
-      s.aoiZone1Percent || "",
-      s.aoiZone2Label || "",
-      s.aoiZone2Percent || "",
-      s.aoiZone3Label || "",
-      s.aoiZone3Percent || "",
-      s.aoiZone4Label || "",
-      s.aoiZone4Percent || "",
-    ]);
-  });
+    sessions.forEach((s) => {
+      rows.push([
+        s.sessionId || s.id,
+        s.participantCode,
+        s.dateConducted,
+        s.adMaterialId,
+        s.participantGroup || "",
+        s.durationSeconds || "",
+        s.totalGazePoints || "",
+        s.topZone || "",
+        s.aoiZone1Label || "",
+        s.aoiZone1Percent || "",
+        s.aoiZone2Label || "",
+        s.aoiZone2Percent || "",
+        s.aoiZone3Label || "",
+        s.aoiZone3Percent || "",
+        s.aoiZone4Label || "",
+        s.aoiZone4Percent || "",
+      ]);
+    });
 
-  const csv = rows.map((r) => r.join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download =
-    scope === "single"
-      ? `EyeTract_${sessions[0]?.participantCode}_AOI.csv`
-      : "EyeTract_Aggregated_AOI.csv";
-  a.click();
-  URL.revokeObjectURL(url);
-};
+    const csv = rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download =
+      scope === "single"
+        ? `EyeTract_${sessions[0]?.participantCode}_AOI.csv`
+        : "EyeTract_Aggregated_AOI.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const exportPDF = (sessions) => {
     const pdf = new jsPDF();
@@ -145,7 +146,7 @@ export default function Export() {
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
       pdf.text(
-        `Duration: ${s.durationSeconds ? Math.floor(s.durationSeconds/60) + "m " + (s.durationSeconds%60) + "s" : "N/A"} | Group: ${s.participantGroup || "N/A"} | Top Zone: ${s.topZone || "N/A"}`,
+        `Duration: ${s.durationSeconds ? Math.floor(s.durationSeconds / 60) + "m " + (s.durationSeconds % 60) + "s" : "N/A"} | Group: ${s.participantGroup || "N/A"} | Top Zone: ${s.topZone || "N/A"}`,
         16, y
       );
       y += 7;
@@ -153,23 +154,23 @@ export default function Export() {
       pdf.setFont("helvetica", "bold");
       pdf.text("Zone", 16, y);
       pdf.text("Attention %", 70, y);
-      pdf.text("Dwell Time", 120, y);
+      pdf.text("Gaze Points", 120, y);
       y += 5;
       pdf.setDrawColor(224, 228, 232);
       pdf.line(14, y, 196, y);
       y += 4;
 
       pdf.setFont("helvetica", "normal");
-     for (let i = 1; i <= 4; i++) {
-      const label = s[`aoiZone${i}Label`];
-      const percent = s[`aoiZone${i}Percent`];
-      if (label) {
-        pdf.text(label, 16, y);
-        pdf.text(`${percent || 0}%`, 70, y);
-        pdf.text(`${s.totalGazePoints || "N/A"} total pts`, 120, y);
-        y += 6;
+      for (let i = 1; i <= 4; i++) {
+        const label = s[`aoiZone${i}Label`];
+        const percent = s[`aoiZone${i}Percent`];
+        if (label) {
+          pdf.text(label, 16, y);
+          pdf.text(`${percent || 0}%`, 70, y);
+          pdf.text(`${s.totalGazePoints || "N/A"} total pts`, 120, y);
+          y += 6;
+        }
       }
-    }
 
       if (s.insight) {
         pdf.setFont("helvetica", "italic");
@@ -190,7 +191,7 @@ export default function Export() {
     );
   };
 
-  const handleExport = () => {
+const handleExport = async () => {
     setError("");
     setLoading(true);
     const sessionData = getSessionData();
@@ -205,11 +206,16 @@ export default function Export() {
       if (format === "csv") exportCSV(sessionData);
       if (format === "pdf") exportPDF(sessionData);
       if (format === "png") {
-        if (sessionData[0]?.heatmapUrl) {
-          const link = document.createElement("a");
-          link.href = sessionData[0].heatmapUrl;
-          link.download = `EyeTract_${sessionData[0].participantCode}_Heatmap.png`;
-          link.click();
+        const session = sessionData[0];
+        if (session?.heatmapPath) {
+          try {
+            const url = await getDownloadURL(ref(storage, session.heatmapPath));
+            window.open(url, "_blank");
+          } catch (err) {
+            setError("Failed to load heatmap image. Please try again.");
+            setLoading(false);
+            return;
+          }
         } else {
           setError(
             "PNG heatmap export is not yet available for this session. Heatmap images will be available once the mobile app syncs session data to Firebase."
