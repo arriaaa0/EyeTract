@@ -22,7 +22,7 @@ export default function Export() {
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const q = query(collection(db, "sessions"), orderBy("date", "desc"));
+        const q = query(collection(db, "sessions"), orderBy("dateConducted", "desc"));
         const snapshot = await getDocs(q);
         const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
         setSessions(data);
@@ -139,7 +139,7 @@ export default function Export() {
       pdf.rect(14, y, 182, 8, "F");
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(10);
-      pdf.text(`${s.participantCode} — ${s.advertisement} (${s.date})`, 16, y + 5.5);
+      pdf.text(`${s.participantCode} — ${s.adMaterialId} (${s.dateConducted})`, 16, y + 5.5);
       y += 12;
 
       pdf.setFont("helvetica", "normal");
@@ -333,7 +333,7 @@ export default function Export() {
                       <option value="">Select a session...</option>
                       {sessions.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.participantCode} — {s.advertisement}
+                          {s.participantCode} — {s.adMaterialId}
                         </option>
                       ))}
                     </select>

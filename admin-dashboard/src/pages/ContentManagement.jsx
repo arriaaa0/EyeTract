@@ -293,8 +293,12 @@ export default function ContentManagement() {
                   material.status === "Archived" ? "opacity-60" : ""
                 }`}
               >
-                <div className="aspect-video bg-[#F4F6F8] flex items-center justify-center border-b border-[#E0E4E8] relative">
-                  <span className="text-4xl">📢</span>
+                <div className="aspect-video bg-[#F4F6F8] flex items-center justify-center border-b border-[#E0E4E8] relative overflow-hidden">
+                  {material.downloadUrl ? (
+                    <img src={material.downloadUrl} alt={material.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-4xl">📢</span>
+                  )}
                   {material.status === "Archived" && (
                     <div className="absolute inset-0 bg-[#D1D5DB]/40 flex items-center justify-center">
                       <StatusBadge status="Archived" />
