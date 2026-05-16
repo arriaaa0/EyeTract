@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
+import { ref, getDownloadURL } from "firebase/storage";
 import { db } from "../firebase";
+import { storage } from "../firebase";
 import { ChevronRight, ArrowLeft, AlertCircle } from "lucide-react";
 import { Button } from "../components/Button";
 import { HeatmapLegend } from "../components/HeatmapLegend";
@@ -14,13 +16,31 @@ export default function SessionDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showHeatmap, setShowHeatmap] = useState(true);
+  const [heatmapUrl, setHeatmapUrl] = useState(null);
+  const [heatmapLoading, setHeatmapLoading] = useState(false);
 
   useEffect(() => {
     const fetchSession = async () => {
       try {
         const docSnap = await getDoc(doc(db, "sessions", id));
         if (docSnap.exists()) {
-          setSession({ id: docSnap.id, ...docSnap.data() });
+          const data = { id: docSnap.id, ...docSnap.data() };
+          setSession(data);
+
+          // Get heatmap download URL from Firebase Storage
+          if (data.heatmapPath) {
+            setHeatmapLoading(true);
+            try {
+              const storageRef = ref(storage, data.heatmapPath);
+              const url = await getDownloadURL(storageRef);
+              setHeatmapUrl(url);
+            } catch (storageErr) {
+              console.error("Failed to load heatmap image:", storageErr);
+              // Not a fatal error — just show placeholder
+            } finally {
+              setHeatmapLoading(false);
+            }
+          }
         } else {
           setError("not_found");
         }
@@ -33,6 +53,32 @@ export default function SessionDetail() {
     };
     fetchSession();
   }, [id]);
+
+  // Build AOI metrics array from flat mobile fields
+  const buildAoiMetrics = (session) => {
+    if (!session) return [];
+    const metrics = [];
+    for (let i = 1; i <= 4; i++) {
+      const label = session[`aoiZone${i}Label`];
+      const percent = session[`aoiZone${i}Percent`];
+      if (label) {
+        metrics.push({
+          zone: label,
+          attentionPercent: percent || 0,
+          dwellTime: "N/A",
+        });
+      }
+    }
+    return metrics;
+  };
+
+  // Format duration from seconds to readable string
+  const formatDuration = (seconds) => {
+    if (!seconds) return "N/A";
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}m ${s}s`;
+  };
 
   if (loading) {
     return (
@@ -67,16 +113,14 @@ export default function SessionDetail() {
           There was a problem connecting to the database. Please check your connection and try again.
         </p>
         <div className="flex gap-3 justify-center">
-          <Button onClick={() => { setError(null); setLoading(true); }}>
-            Try Again
-          </Button>
-          <Button variant="outline" onClick={() => navigate("/sessions")}>
-            Back to Sessions
-          </Button>
+          <Button onClick={() => { setError(null); setLoading(true); }}>Try Again</Button>
+          <Button variant="outline" onClick={() => navigate("/sessions")}>Back to Sessions</Button>
         </div>
       </div>
     );
   }
+
+  const aoiMetrics = buildAoiMetrics(session);
 
   return (
     <div className="p-6">
@@ -92,13 +136,11 @@ export default function SessionDetail() {
         <span className="text-[#2A2B30]">Session Detail</span>
       </div>
 
-      {/* Back Button */}
       <Button variant="outline" className="mb-4" onClick={() => navigate("/sessions")}>
         <ArrowLeft className="w-4 h-4 mr-2" />
         Back to Sessions
       </Button>
 
-      {/* Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* Left — Heatmap */}
@@ -106,7 +148,7 @@ export default function SessionDetail() {
           <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-[#2A2B30]">
-                Attention Map — {session.advertisement}
+                Attention Map — {session.adMaterialId}
               </h2>
               <div className="flex items-center gap-2">
                 <span className="text-sm text-[#6B7280]">
@@ -127,43 +169,36 @@ export default function SessionDetail() {
 
             <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center">
               {showHeatmap ? (
-                session.heatmapUrl ? (
+                heatmapLoading ? (
+                  <div className="text-center">
+                    <div className="w-6 h-6 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                    <p className="text-xs text-[#6B7280]">Loading heatmap...</p>
+                  </div>
+                ) : heatmapUrl ? (
                   <img
-                    src={session.heatmapUrl}
+                    src={heatmapUrl}
                     alt="Heatmap overlay"
                     className="w-full h-full object-contain"
-                    onError={(e) => {
-                      e.target.style.display = "none";
-                      e.target.nextSibling.style.display = "flex";
-                    }}
                   />
-                ) : null
-              ) : null}
-
-              {/* Placeholder — shows when no heatmapUrl or image fails to load */}
-              {(!session.heatmapUrl || !showHeatmap) && (
-                <div
-                  className={`absolute inset-0 flex flex-col items-center justify-center ${
-                    !showHeatmap ? "" : ""
-                  }`}
-                  style={showHeatmap ? {
-                    background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
-                  } : {}}
-                >
-                  {!showHeatmap && (
-                    <div className="text-center p-8">
-                      <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
-                        <span className="text-4xl">📢</span>
-                      </div>
-                      <p className="text-[#6B7280]">Advertisement Material</p>
-                      <p className="text-sm text-[#6B7280] mt-1">{session.advertisement}</p>
-                    </div>
-                  )}
-                  {showHeatmap && !session.heatmapUrl && (
+                ) : (
+                  <div
+                    className="absolute inset-0 flex flex-col items-center justify-center"
+                    style={{
+                      background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
+                    }}
+                  >
                     <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full mt-auto mb-3">
                       Heatmap preview — real image will appear once mobile app syncs
                     </p>
-                  )}
+                  </div>
+                )
+              ) : (
+                <div className="text-center p-8">
+                  <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
+                    <span className="text-4xl">📢</span>
+                  </div>
+                  <p className="text-[#6B7280]">Advertisement Material</p>
+                  <p className="text-sm text-[#6B7280] mt-1">{session.adMaterialId}</p>
                 </div>
               )}
             </div>
@@ -175,18 +210,18 @@ export default function SessionDetail() {
             <h3 className="text-lg font-semibold text-[#2A2B30] mb-4">
               Area of Interest (AOI) Metrics
             </h3>
-            {session.aoiMetrics && session.aoiMetrics.length > 0 ? (
+            {aoiMetrics.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Zone</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Attention %</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Dwell Time (sec)</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Total Gaze Points</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E0E4E8]">
-                    {session.aoiMetrics.map((metric, idx) => (
+                    {aoiMetrics.map((metric, idx) => (
                       <tr key={idx}>
                         <td className="px-4 py-3 text-sm text-[#2A2B30]">{metric.zone}</td>
                         <td className="px-4 py-3 text-sm text-[#2A2B30]">
@@ -204,7 +239,7 @@ export default function SessionDetail() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-sm text-[#2A2B30] font-mono">
-                          {metric.dwellTime}s
+                          {session.totalGazePoints || "N/A"}
                         </td>
                       </tr>
                     ))}
@@ -225,11 +260,13 @@ export default function SessionDetail() {
             <h3 className="text-lg font-semibold text-[#2A2B30] mb-4">Session Metadata</h3>
             <div className="space-y-3">
               {[
+                { label: "Session ID", value: session.sessionId || session.id, mono: true },
                 { label: "Participant Code", value: session.participantCode, mono: true },
-                { label: "Date", value: session.date },
-                { label: "Duration", value: session.duration || "N/A" },
-                { label: "Advertisement", value: session.advertisement },
-                { label: "Group", value: session.group || "N/A" },
+                { label: "Date Conducted", value: session.dateConducted },
+                { label: "Duration", value: formatDuration(session.durationSeconds) },
+                { label: "Advertisement", value: session.adMaterialId },
+                { label: "Participant Group", value: session.participantGroup || "N/A" },
+                { label: "Total Gaze Points", value: session.totalGazePoints || "N/A" },
               ].map(({ label, value, mono }) => (
                 <div key={label}>
                   <p className="text-xs text-[#6B7280] mb-1">{label}</p>
@@ -238,7 +275,7 @@ export default function SessionDetail() {
               ))}
               <div>
                 <p className="text-xs text-[#6B7280] mb-1">Status</p>
-                <StatusBadge status={session.status} />
+                <StatusBadge status="Completed" />
               </div>
             </div>
           </div>
@@ -248,17 +285,12 @@ export default function SessionDetail() {
             <div className="space-y-3">
               <div>
                 <p className="text-xs text-[#6B7280] mb-1">Top Focus Zone</p>
-                <p className="text-sm text-[#2A2B30]">{session.topFocusZone || "N/A"}</p>
+                <p className="text-sm text-[#2A2B30]">{session.topZone || "N/A"}</p>
               </div>
               <div>
-                <p className="text-xs text-[#6B7280] mb-1">Total Fixation Time</p>
-                <p className="text-sm text-[#2A2B30]">{session.totalFixationTime || "N/A"}</p>
+                <p className="text-xs text-[#6B7280] mb-1">Total Gaze Points Recorded</p>
+                <p className="text-sm text-[#2A2B30]">{session.totalGazePoints || "N/A"}</p>
               </div>
-              {session.insight && (
-                <div className="pt-3 border-t border-[#E0E4E8]">
-                  <p className="text-sm text-[#2A2B30] leading-relaxed">{session.insight}</p>
-                </div>
-              )}
             </div>
           </div>
 

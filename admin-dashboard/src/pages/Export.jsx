@@ -54,70 +54,61 @@ export default function Export() {
     return sessions;
   };
 
-  const exportCSV = (sessions) => {
-    const rows = [
-      [
-        "Participant Code",
-        "Date",
-        "Advertisement",
-        "Group",
-        "Status",
-        "Duration",
-        "Top Focus Zone",
-        "Total Fixation Time",
-        "Insight",
-        "Zone",
-        "Attention %",
-        "Dwell Time (s)",
-      ],
-    ];
+ const exportCSV = (sessions) => {
+  const rows = [
+    [
+      "Session ID",
+      "Participant Code",
+      "Date Conducted",
+      "Advertisement",
+      "Participant Group",
+      "Duration (seconds)",
+      "Total Gaze Points",
+      "Top Zone",
+      "Zone 1 Label",
+      "Zone 1 %",
+      "Zone 2 Label",
+      "Zone 2 %",
+      "Zone 3 Label",
+      "Zone 3 %",
+      "Zone 4 Label",
+      "Zone 4 %",
+    ],
+  ];
 
-    sessions.forEach((s) => {
-      if (s.aoiMetrics && Array.isArray(s.aoiMetrics)) {
-        s.aoiMetrics.forEach((m, idx) => {
-          rows.push([
-            s.participantCode,
-            s.date,
-            s.advertisement,
-            s.group || "",
-            s.status || "",
-            idx === 0 ? s.duration || "" : "",
-            idx === 0 ? s.topFocusZone || "" : "",
-            idx === 0 ? s.totalFixationTime || "" : "",
-            idx === 0 ? `"${(s.insight || "").replace(/"/g, '""')}"` : "",
-            m.zone,
-            m.attentionPercent,
-            m.dwellTime,
-          ]);
-        });
-      } else {
-        rows.push([
-          s.participantCode,
-          s.date,
-          s.advertisement,
-          s.group || "",
-          s.status || "",
-          s.duration || "",
-          s.topFocusZone || "",
-          s.totalFixationTime || "",
-          `"${(s.insight || "").replace(/"/g, '""')}"`,
-          "N/A", "N/A", "N/A",
-        ]);
-      }
-    });
+  sessions.forEach((s) => {
+    rows.push([
+      s.sessionId || s.id,
+      s.participantCode,
+      s.dateConducted,
+      s.adMaterialId,
+      s.participantGroup || "",
+      s.durationSeconds || "",
+      s.totalGazePoints || "",
+      s.topZone || "",
+      s.aoiZone1Label || "",
+      s.aoiZone1Percent || "",
+      s.aoiZone2Label || "",
+      s.aoiZone2Percent || "",
+      s.aoiZone3Label || "",
+      s.aoiZone3Percent || "",
+      s.aoiZone4Label || "",
+      s.aoiZone4Percent || "",
+    ]);
+  });
 
-    const csv = rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download =
-      scope === "single"
-        ? `EyeTract_${sessions[0]?.participantCode}_AOI.csv`
-        : "EyeTract_Aggregated_AOI.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const csv = rows.map((r) => r.join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download =
+    scope === "single"
+      ? `EyeTract_${sessions[0]?.participantCode}_AOI.csv`
+      : "EyeTract_Aggregated_AOI.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+};
 
   const exportPDF = (sessions) => {
     const pdf = new jsPDF();
@@ -154,7 +145,7 @@ export default function Export() {
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
       pdf.text(
-        `Duration: ${s.duration || "N/A"} | Group: ${s.group || "N/A"} | Top Focus: ${s.topFocusZone || "N/A"}`,
+        `Duration: ${s.durationSeconds ? Math.floor(s.durationSeconds/60) + "m " + (s.durationSeconds%60) + "s" : "N/A"} | Group: ${s.participantGroup || "N/A"} | Top Zone: ${s.topZone || "N/A"}`,
         16, y
       );
       y += 7;
@@ -169,14 +160,16 @@ export default function Export() {
       y += 4;
 
       pdf.setFont("helvetica", "normal");
-      if (s.aoiMetrics && Array.isArray(s.aoiMetrics)) {
-        s.aoiMetrics.forEach((m) => {
-          pdf.text(m.zone, 16, y);
-          pdf.text(`${m.attentionPercent}%`, 70, y);
-          pdf.text(`${m.dwellTime}s`, 120, y);
-          y += 6;
-        });
+     for (let i = 1; i <= 4; i++) {
+      const label = s[`aoiZone${i}Label`];
+      const percent = s[`aoiZone${i}Percent`];
+      if (label) {
+        pdf.text(label, 16, y);
+        pdf.text(`${percent || 0}%`, 70, y);
+        pdf.text(`${s.totalGazePoints || "N/A"} total pts`, 120, y);
+        y += 6;
       }
+    }
 
       if (s.insight) {
         pdf.setFont("helvetica", "italic");

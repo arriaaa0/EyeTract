@@ -39,42 +39,44 @@ export default function Comparison() {
     fetchSessions();
   }, []);
 
-  const advertisements = ["All", ...new Set(sessions.map((s) => s.advertisement))];
-  const groups = ["All", ...new Set(sessions.map((s) => s.group))];
+  const advertisements = ["All", ...new Set(sessions.map((s) => s.adMaterialId).filter(Boolean))];
+  const groups = ["All", ...new Set(sessions.map((s) => s.participantGroup).filter(Boolean))];
 
   const availableSessions = sessions.filter((s) => {
-    const matchAd = filterAd === "All" || s.advertisement === filterAd;
-    const matchGroup = filterGroup === "All" || s.group === filterGroup;
+    const matchAd = filterAd === "All" || s.adMaterialId === filterAd;
+    const matchGroup = filterGroup === "All" || s.participantGroup === filterGroup;
     return matchAd && matchGroup;
   });
 
   const selectedSessions = availableSessions.filter((s) => selectedIds.includes(s.id));
-  const adSet = new Set(selectedSessions.map((s) => s.advertisement));
+  const adSet = new Set(selectedSessions.map((s) => s.adMaterialId));
   const hasMixedAds = adSet.size > 1;
 
-  const zones = ["Top area", "Center", "Logo area", "Bottom-right"];
-  const aggregatedMetrics =
-    selectedSessions.length > 0
-      ? zones.map((zone) => {
-          const relevant = selectedSessions.map((s) =>
-            s.aoiMetrics?.find((m) => m.zone === zone)
-          );
-          const avgAttention = Math.round(
-            relevant.reduce((sum, m) => sum + (m?.attentionPercent || 0), 0) /
-              selectedSessions.length
-          );
-          const avgDwell = (
-            relevant.reduce((sum, m) => sum + (m?.dwellTime || 0), 0) /
-            selectedSessions.length
-          ).toFixed(1);
-          return {
-            zone,
-            avgAttention,
-            avgDwell,
-            sessionsIncluded: selectedSessions.length,
-          };
-        })
-      : [];
+  const aggregatedMetrics = selectedSessions.length > 0 ? (() => {
+  // Collect all unique zone labels across selected sessions
+  const allZones = new Set();
+      selectedSessions.forEach((s) => {
+        for (let i = 1; i <= 4; i++) {
+          if (s[`aoiZone${i}Label`]) allZones.add(s[`aoiZone${i}Label`]);
+        }
+      });
+
+      return Array.from(allZones).map((zone) => {
+        const percents = selectedSessions.map((s) => {
+          for (let i = 1; i <= 4; i++) {
+            if (s[`aoiZone${i}Label`] === zone) return s[`aoiZone${i}Percent`] || 0;
+          }
+          return 0;
+        });
+        const avgAttention = Math.round(percents.reduce((a, b) => a + b, 0) / selectedSessions.length);
+        return {
+          zone,
+          avgAttention,
+          avgDwell: "N/A",
+          sessionsIncluded: selectedSessions.length,
+        };
+      });
+    })() : [];
 
   const topZone =
     aggregatedMetrics.length > 0
@@ -130,7 +132,7 @@ export default function Comparison() {
             >
               {availableSessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.participantCode} — {s.date}
+                  {s.participantCode} — {s.dateConducted}
                 </option>
               ))}
             </select>

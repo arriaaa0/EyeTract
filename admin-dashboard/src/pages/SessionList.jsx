@@ -18,7 +18,7 @@ export default function SessionList() {
   const [dateTo, setDateTo] = useState("");
   const [showFilters, setShowFilters] = useState(false);
 
-  // Restore filters from sessionStorage when navigating back
+  // Restore filters from sessionStorage
   useEffect(() => {
     const saved = sessionStorage.getItem("sessionListState");
     if (saved) {
@@ -31,26 +31,29 @@ export default function SessionList() {
     }
   }, []);
 
-  // Save filters to sessionStorage whenever they change
+  // Save filters to sessionStorage
   useEffect(() => {
     sessionStorage.setItem(
       "sessionListState",
-      JSON.stringify({
-        search: searchQuery,
-        ad: filterAd,
-        group: filterGroup,
-        dateFrom,
-        dateTo,
-      })
+      JSON.stringify({ search: searchQuery, ad: filterAd, group: filterGroup, dateFrom, dateTo })
     );
   }, [searchQuery, filterAd, filterGroup, dateFrom, dateTo]);
 
   useEffect(() => {
-    const q = query(collection(db, "sessions"), orderBy("date", "desc"));
+    // Order by dateConducted — the field mobile app writes
+    const q = query(collection(db, "sessions"), orderBy("dateConducted", "desc"));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        const data = snapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+          // Map mobile field names to dashboard display names
+          date: doc.data().dateConducted,
+          advertisement: doc.data().adMaterialId,
+          group: doc.data().participantGroup,
+          status: "Completed",
+        }));
         setSessions(data);
         setLoading(false);
       },
@@ -62,8 +65,8 @@ export default function SessionList() {
     return () => unsubscribe();
   }, []);
 
-  const advertisements = ["All", ...new Set(sessions.map((s) => s.advertisement))];
-  const groups = ["All", ...new Set(sessions.map((s) => s.group))];
+  const advertisements = ["All", ...new Set(sessions.map((s) => s.advertisement).filter(Boolean))];
+  const groups = ["All", ...new Set(sessions.map((s) => s.group).filter(Boolean))];
 
   const filteredSessions = sessions.filter((session) => {
     const matchesSearch =
@@ -182,8 +185,9 @@ export default function SessionList() {
             <tbody className="divide-y divide-[#E0E4E8]">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-10 text-[#6B7280] text-sm">
-                    Loading sessions...
+                  <td colSpan={6} className="text-center py-10">
+                    <div className="w-6 h-6 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                    <p className="text-sm text-[#6B7280]">Loading sessions...</p>
                   </td>
                 </tr>
               ) : filteredSessions.length === 0 ? (
@@ -200,11 +204,13 @@ export default function SessionList() {
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className="font-mono text-sm text-[#2A2B30]">{session.participantCode}</span>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#2A2B30]">{session.date}</td>
-                    <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.advertisement}</td>
-                    <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.group || "N/A"}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-[#2A2B30]">
+                      {session.dateConducted}
+                    </td>
+                    <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.adMaterialId}</td>
+                    <td className="px-6 py-4 text-sm text-[#2A2B30]">{session.participantGroup || "N/A"}</td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <StatusBadge status={session.status} />
+                      <StatusBadge status="Completed" />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <Button
