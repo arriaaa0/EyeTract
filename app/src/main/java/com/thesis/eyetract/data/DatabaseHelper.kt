@@ -162,6 +162,20 @@ class DatabaseHelper private constructor(
         }
     }
 
+    fun deleteSession(sessionId: String): Boolean {
+        return try {
+            val db = writableDatabase
+            db.delete("SESSION", "session_id = ?", arrayOf(sessionId))
+            db.delete("HEATMAP_OUTPUT", "session_id = ?", arrayOf(sessionId))
+            db.delete("CALIBRATION_PARAMETERS", "session_id = ?", arrayOf(sessionId))
+            Log.d(TAG, "Session deleted: $sessionId")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete session: ${e.message}")
+            false
+        }
+    }
+
     // ─── HEATMAP OUTPUT ─────────────────────────────────────────
 
     fun insertHeatmapOutput(

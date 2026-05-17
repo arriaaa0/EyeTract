@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,18 +30,21 @@ fun HomeScreen(
     onSessionClick: (sessionId: String) -> Unit,
     onLogout: () -> Unit
 ) {
-    val context     = LocalContext.current
-    val auth        = remember { Firebase.auth }
-    val adminEmail  = auth.currentUser?.email ?: "Admin"
-    var showLogoutDialog by remember { mutableStateOf(false) }
+    val context    = LocalContext.current
+    val auth       = remember { Firebase.auth }
+    val adminEmail = auth.currentUser?.email ?: "Admin"
+
+    var showLogoutDialog    by remember { mutableStateOf(false) }
+    var sessionToDelete     by remember { mutableStateOf<String?>(null) }
+    var sessions            by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
 
     // Load sessions from SQLCipher
-    var sessions by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
     LaunchedEffect(Unit) {
         val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
         sessions = db.getAllSessions()
     }
 
+    // Logout confirmation dialog
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
@@ -65,6 +70,42 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel", color = Color(0xFF8B949E))
+                }
+            }
+        )
+    }
+
+    // Delete confirmation dialog
+    if (sessionToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { sessionToDelete = null },
+            containerColor = Color(0xFF161B22),
+            title = {
+                Text("Delete Session?", color = Color.White, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "This will permanently delete this session record from the device. This action cannot be undone.",
+                    color = Color(0xFF8B949E)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val idToDelete = sessionToDelete
+                        sessionToDelete = null
+                        if (idToDelete != null) {
+                            val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
+                            db.deleteSession(idToDelete)
+                            sessions = db.getAllSessions()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDA3633))
+                ) { Text("Delete", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionToDelete = null }) {
                     Text("Cancel", color = Color(0xFF8B949E))
                 }
             }
@@ -139,7 +180,6 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // ── Session list — wired to SQLCipher SESSION table ──
             if (sessions.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -177,6 +217,9 @@ fun HomeScreen(
                             onClick = {
                                 val sessionId = session["session_id"] ?: ""
                                 if (sessionId.isNotBlank()) onSessionClick(sessionId)
+                            },
+                            onDeleteRequest = {
+                                sessionToDelete = session["session_id"]
                             }
                         )
                     }
@@ -191,23 +234,26 @@ fun HomeScreen(
 @Composable
 fun SessionRow(
     session: Map<String, String>,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDeleteRequest: () -> Unit
 ) {
-    val sessionId      = session["session_id"] ?: "—"
     val participantCode = session["participant_code"]?.ifBlank { "—" } ?: "—"
-    val adMaterialId   = session["ad_material_id"]?.ifBlank { "—" } ?: "—"
-    val dateConducted  = session["date_conducted"]?.ifBlank { "—" } ?: "—"
-    val synced         = session["synced"] == "1"
+    val adMaterialId    = session["ad_material_id"]?.ifBlank { "—" } ?: "—"
+    val dateConducted   = session["date_conducted"]?.ifBlank { "—" } ?: "—"
+    val synced          = session["synced"] == "1"
+
+    var showMenu by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF161B22), RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        // Session info
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = participantCode,
@@ -229,6 +275,7 @@ fun SessionRow(
             )
         }
 
+        // Sync badge
         Box(
             modifier = Modifier
                 .background(
@@ -243,6 +290,43 @@ fun SessionRow(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+
+        // Three-dot menu
+        Box {
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "More options",
+                    tint = Color(0xFF8B949E),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                containerColor = Color(0xFF21262D)
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "Delete Session",
+                            color = Color(0xFFFF4444),
+                            fontSize = 14.sp
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onDeleteRequest()
+                    }
+                )
+            }
         }
     }
 }
