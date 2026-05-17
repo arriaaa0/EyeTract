@@ -2,9 +2,8 @@ package com.thesis.eyetract.data
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
+import net.sqlcipher.database.SQLiteDatabase
 
 private const val TAG = "EyeTract_DB"
 private const val DATABASE_NAME = "eyetract.db"
@@ -12,10 +11,21 @@ private const val DATABASE_VERSION = 1
 
 class DatabaseHelper private constructor(
     context: Context,
-    private val password: String
-) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+    password: String
+) {
 
-    override fun onCreate(db: SQLiteDatabase) {
+    private val db: SQLiteDatabase
+
+    init {
+        SQLiteDatabase.loadLibs(context)
+        val dbPath = context.getDatabasePath(DATABASE_NAME)
+        dbPath.parentFile?.mkdirs()
+        db = SQLiteDatabase.openOrCreateDatabase(dbPath, password, null, null)
+        createTables()
+        Log.d(TAG, "SQLCipher AES-256 encrypted database opened successfully")
+    }
+
+    private fun createTables() {
         Log.d(TAG, "Creating database tables")
 
         db.execSQL("""
@@ -82,16 +92,6 @@ class DatabaseHelper private constructor(
         Log.d(TAG, "All 5 tables created successfully")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        Log.d(TAG, "Upgrading database from $oldVersion to $newVersion")
-        db.execSQL("DROP TABLE IF EXISTS SESSION")
-        db.execSQL("DROP TABLE IF EXISTS PARTICIPANT")
-        db.execSQL("DROP TABLE IF EXISTS ADVERTISEMENT")
-        db.execSQL("DROP TABLE IF EXISTS CALIBRATION_PARAMETERS")
-        db.execSQL("DROP TABLE IF EXISTS HEATMAP_OUTPUT")
-        onCreate(db)
-    }
-
     // ─── SESSION ────────────────────────────────────────────────
 
     fun insertSession(
@@ -105,7 +105,6 @@ class DatabaseHelper private constructor(
         calibrationSuccess: Int
     ): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply {
                 put("session_id", sessionId)
                 put("participant_code", participantCode)
@@ -128,7 +127,6 @@ class DatabaseHelper private constructor(
 
     fun markSessionSynced(sessionId: String): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply { put("synced", 1) }
             db.update("SESSION", values, "session_id = ?", arrayOf(sessionId))
             Log.d(TAG, "Session marked synced: $sessionId")
@@ -142,7 +140,6 @@ class DatabaseHelper private constructor(
     fun getAllSessions(): List<Map<String, String>> {
         val sessions = mutableListOf<Map<String, String>>()
         return try {
-            val db = readableDatabase
             val cursor = db.rawQuery(
                 "SELECT * FROM SESSION ORDER BY date_conducted DESC", null
             )
@@ -164,7 +161,6 @@ class DatabaseHelper private constructor(
 
     fun deleteSession(sessionId: String): Boolean {
         return try {
-            val db = writableDatabase
             db.delete("SESSION", "session_id = ?", arrayOf(sessionId))
             db.delete("HEATMAP_OUTPUT", "session_id = ?", arrayOf(sessionId))
             db.delete("CALIBRATION_PARAMETERS", "session_id = ?", arrayOf(sessionId))
@@ -188,7 +184,6 @@ class DatabaseHelper private constructor(
         firebaseStoragePath: String
     ): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply {
                 put("session_id", sessionId)
                 put("top_zone", topZone)
@@ -214,7 +209,6 @@ class DatabaseHelper private constructor(
 
     fun markHeatmapSynced(sessionId: String): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply { put("synced", 1) }
             db.update("HEATMAP_OUTPUT", values, "session_id = ?", arrayOf(sessionId))
             Log.d(TAG, "Heatmap marked synced: $sessionId")
@@ -236,7 +230,6 @@ class DatabaseHelper private constructor(
         screenHeight: Float
     ): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply {
                 put("session_id", sessionId)
                 put("coef_x", coefX)
@@ -264,7 +257,6 @@ class DatabaseHelper private constructor(
         dateRegistered: String
     ): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply {
                 put("participant_code", participantCode)
                 put("session_id", sessionId)
@@ -290,7 +282,6 @@ class DatabaseHelper private constructor(
         downloadUrl: String
     ): Boolean {
         return try {
-            val db = writableDatabase
             val values = ContentValues().apply {
                 put("ad_material_id", adMaterialId)
                 put("ad_name", adName)
