@@ -62,17 +62,33 @@ export default function ContentManagement() {
     fetchSettings();
   }, []);
 
-  const handleLogoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type)) {
-      setError("Only JPEG and PNG files are accepted.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => setLogoPreview(e.target.result);
-    reader.readAsDataURL(file);
+const handleLogoUpload = (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (!["image/jpeg", "image/png"].includes(file.type)) {
+    setError("Only JPEG and PNG files are accepted.");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (evt) => {
+    const img = new Image();
+    img.onload = () => {
+      // Resize to max 128x128 for Firestore storage
+      const canvas = document.createElement("canvas");
+      const MAX = 128;
+      const ratio = Math.min(MAX / img.width, MAX / img.height);
+      canvas.width = img.width * ratio;
+      canvas.height = img.height * ratio;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const compressed = canvas.toDataURL("image/png", 0.8);
+      setLogoPreview(compressed);
+    };
+    img.src = evt.target.result;
   };
+  reader.readAsDataURL(file);
+};
 
   const saveBranding = async () => {
     setLoading(true);
