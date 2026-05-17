@@ -20,6 +20,8 @@ export default function Export() {
   const [sessions, setSessions] = useState([]);
   const [fetchLoading, setFetchLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lastDownloadedBlob, setLastDownloadedBlob] = useState(null);
+  const [lastExportedUrl, setLastExportedUrl] = useState(null);
 
   useEffect(() => {
     const fetchSessions = async () => {
@@ -58,22 +60,10 @@ export default function Export() {
   const exportCSV = (sessions) => {
     const rows = [
       [
-        "Session ID",
-        "Participant Code",
-        "Date Conducted",
-        "Advertisement",
-        "Participant Group",
-        "Duration (seconds)",
-        "Total Gaze Points",
-        "Top Zone",
-        "Zone 1 Label",
-        "Zone 1 %",
-        "Zone 2 Label",
-        "Zone 2 %",
-        "Zone 3 Label",
-        "Zone 3 %",
-        "Zone 4 Label",
-        "Zone 4 %",
+        "Session ID", "Participant Code", "Date Conducted", "Advertisement",
+        "Participant Group", "Duration (seconds)", "Total Gaze Points", "Top Zone",
+        "Zone 1 Label", "Zone 1 %", "Zone 2 Label", "Zone 2 %",
+        "Zone 3 Label", "Zone 3 %", "Zone 4 Label", "Zone 4 %",
       ],
     ];
 
@@ -87,19 +77,16 @@ export default function Export() {
         s.durationSeconds || "",
         s.totalGazePoints || "",
         s.topZone || "",
-        s.aoiZone1Label || "",
-        s.aoiZone1Percent || "",
-        s.aoiZone2Label || "",
-        s.aoiZone2Percent || "",
-        s.aoiZone3Label || "",
-        s.aoiZone3Percent || "",
-        s.aoiZone4Label || "",
-        s.aoiZone4Percent || "",
+        s.aoiZone1Label || "", s.aoiZone1Percent || "",
+        s.aoiZone2Label || "", s.aoiZone2Percent || "",
+        s.aoiZone3Label || "", s.aoiZone3Percent || "",
+        s.aoiZone4Label || "", s.aoiZone4Percent || "",
       ]);
     });
 
     const csv = rows.map((r) => r.join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
+    setLastDownloadedBlob(blob);
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -184,6 +171,8 @@ export default function Export() {
       y += 4;
     });
 
+    const pdfBlob = pdf.output("blob");
+    setLastDownloadedBlob(pdfBlob);
     pdf.save(
       scope === "single"
         ? `EyeTract_${sessions[0]?.participantCode}_Report.pdf`
@@ -191,7 +180,7 @@ export default function Export() {
     );
   };
 
-const handleExport = async () => {
+  const handleExport = async () => {
     setError("");
     setLoading(true);
     const sessionData = getSessionData();
@@ -210,6 +199,7 @@ const handleExport = async () => {
         if (session?.heatmapPath) {
           try {
             const url = await getDownloadURL(ref(storage, session.heatmapPath));
+            setLastExportedUrl(url);
             window.open(url, "_blank");
           } catch (err) {
             setError("Failed to load heatmap image. Please try again.");
@@ -250,14 +240,50 @@ const handleExport = async () => {
             </div>
             <h2 className="text-2xl font-bold text-[#2A2B30] mb-2">Export Complete!</h2>
             <p className="text-[#6B7280] mb-6">Your file has been downloaded successfully.</p>
-            <div className="flex gap-3 justify-center">
-              <Button onClick={() => {
-                setExported(false);
-                setFormat(null);
-                setScope(null);
-                setSelectedSession("");
-                setError("");
-              }}>
+            <div className="flex flex-wrap gap-3 justify-center">
+              {format === "pdf" && lastDownloadedBlob && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const url = URL.createObjectURL(lastDownloadedBlob);
+                    const iframe = document.createElement("iframe");
+                    iframe.style.display = "none";
+                    iframe.src = url;
+                    document.body.appendChild(iframe);
+                    iframe.onload = () => {
+                      iframe.contentWindow.print();
+                      setTimeout(() => {
+                        document.body.removeChild(iframe);
+                        URL.revokeObjectURL(url);
+                      }, 1000);
+                    };
+                  }}
+                >
+                  🖨️ Print
+                </Button>
+              )}
+              {format === "png" && lastExportedUrl && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const win = window.open(lastExportedUrl, "_blank");
+                    win.onload = () => win.print();
+                  }}
+                >
+                  🖨️ Print Heatmap
+                </Button>
+              )}
+              <Button
+                onClick={() => {
+                  setExported(false);
+                  setFormat(null);
+                  setScope(null);
+                  setSelectedSession("");
+                  setError("");
+                  setLastDownloadedBlob(null);
+                  setLastExportedUrl(null);
+                }}
+              >
                 Export Another
               </Button>
               <Button variant="outline" onClick={() => navigate("/sessions")}>
