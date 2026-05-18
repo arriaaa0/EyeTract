@@ -6,7 +6,7 @@ import {
   browserSessionPersistence,
   setPersistence,
 } from "firebase/auth";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, updateDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { Button } from "../components/Button";
 
@@ -44,17 +44,21 @@ export default function Login() {
           return;
         }
 
-        // Update lastLogin timestamp
-        await setDoc(userRef, {
-          ...userData,
-          lastLogin: new Date().toLocaleString("en-PH", {
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        });
+        // Update lastLogin — wrapped separately so permission errors don't block login
+        try {
+          await updateDoc(userRef, {
+            lastLogin: new Date().toLocaleString("en-PH", {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          });
+        } catch (updateErr) {
+          // Non-fatal — user can still log in even if lastLogin update fails
+          console.warn("Could not update lastLogin:", updateErr.message);
+        }
       }
 
       navigate("/sessions");
@@ -87,12 +91,8 @@ export default function Login() {
       <div className="w-full max-w-md">
         <div className="bg-white rounded-xl shadow-2xl p-8">
           <div className="text-center mb-8">
-            <div className="flex items-center justify-center gap-3 mb-2">
-              <img
-                src="/EyeTract Logo (3).png"
-                alt="EyeTract Logo"
-                className="w-14 h-14 object-contain"
-              />
+            <div className="flex items-center justify-center gap-2 mb-2">
+              <Eye className="w-8 h-8" style={{ color: "#2E9E8F" }} />
               <h1 className="text-3xl font-bold" style={{ color: "#19475F" }}>
                 EyeTract
               </h1>
@@ -114,6 +114,7 @@ export default function Login() {
                 onChange={(e) => { setEmail(e.target.value); setError(""); }}
                 className="w-full px-4 py-2.5 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] focus:border-transparent bg-[#F4F6F8]"
                 placeholder="your.email@adtmr.com"
+                autoComplete="email"
                 required
               />
             </div>
@@ -130,6 +131,7 @@ export default function Login() {
                   onChange={(e) => { setPassword(e.target.value); setError(""); }}
                   className="w-full px-4 py-2.5 rounded-lg border border-[#E0E4E8] focus:outline-none focus:ring-2 focus:ring-[#42B4E6] focus:border-transparent bg-[#F4F6F8] pr-10"
                   placeholder="••••••••"
+                  autoComplete="current-password"
                   required
                 />
                 <button
