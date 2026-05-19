@@ -4,7 +4,7 @@ import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import { db } from "../firebase";
 import { ref, getDownloadURL } from "firebase/storage";
 import { storage } from "../firebase";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
 import { HeatmapLegend } from "../components/HeatmapLegend";
@@ -19,6 +19,11 @@ export default function Comparison() {
   const [fetchLoading, setFetchLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Aggregated AI Insights state
+  const [insights, setInsights] = useState(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState("");
+
   useEffect(() => {
     const fetchSessions = async () => {
       try {
@@ -26,7 +31,6 @@ export default function Comparison() {
         const snapshot = await getDocs(q);
         const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 
-        // Resolve heatmap download URLs from Storage paths
         const dataWithUrls = await Promise.all(
           data.map(async (session) => {
             if (session.heatmapPath) {
@@ -105,6 +109,50 @@ export default function Comparison() {
 
   const handleSelect = (e) => {
     setSelectedIds(Array.from(e.target.selectedOptions, (o) => o.value));
+  };
+
+  // Reset insights when selection changes
+  useEffect(() => {
+    setInsights(null);
+    setInsightsError("");
+  }, [selectedIds]);
+
+  const generateAggregatedInsights = async () => {
+    if (selectedSessions.length === 0) return;
+    setInsightsLoading(true);
+    setInsightsError("");
+    setInsights(null);
+
+    const participantGroups = [...new Set(selectedSessions.map((s) => s.participantGroup).filter(Boolean))].join(", ");
+    const adMaterialId = [...adSet][0] || "Unknown";
+
+    try {
+      const response = await fetch(
+        "https://us-central1-eyetract.cloudfunctions.net/generateAggregatedInsights",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            adMaterialId,
+            sessionCount: selectedSessions.length,
+            participantGroups,
+            aggregatedMetrics,
+          }),
+        }
+      );
+
+      const data = await response.json();
+      if (data.error) {
+        setInsightsError(data.error);
+      } else {
+        setInsights(data);
+      }
+    } catch (err) {
+      console.error("Aggregated AI insights error:", err);
+      setInsightsError("Failed to generate insights. Please check your connection and try again.");
+    } finally {
+      setInsightsLoading(false);
+    }
   };
 
   if (fetchLoading) {
@@ -338,6 +386,129 @@ export default function Comparison() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* Aggregated AI Insights Panel */}
+      <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6 mb-6">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-[#2E9E8F]" />
+            <h2 className="text-lg font-semibold text-[#2A2B30]">Aggregated AI Insights</h2>
+          </div>
+          <Button
+            onClick={generateAggregatedInsights}
+            disabled={insightsLoading || selectedSessions.length === 0 || aggregatedMetrics.length === 0}
+          >
+            {insightsLoading ? (
+              <span className="flex items-center gap-2">
+                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                Analyzing...
+              </span>
+            ) : insights ? "Regenerate" : "Generate Group Insights"}
+          </Button>
+        </div>
+
+        {selectedSessions.length < 2 && (
+          <p className="text-sm text-[#6B7280] text-center py-4">
+            Select at least 2 sessions to generate group-level insights.
+          </p>
+        )}
+
+        {insightsError && (
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-600 mb-4">
+            {insightsError}
+          </div>
+        )}
+
+        {!insights && !insightsLoading && !insightsError && selectedSessions.length >= 2 && (
+          <div className="text-center py-8 text-[#6B7280]">
+            <Sparkles className="w-10 h-10 mx-auto mb-3 opacity-30" />
+            <p className="text-sm">Click "Generate Group Insights" to get AI-powered analysis across all {selectedSessions.length} selected sessions.</p>
+          </div>
+        )}
+
+        {insightsLoading && (
+          <div className="text-center py-8 text-[#6B7280]">
+            <div className="w-8 h-8 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+            <p className="text-sm">Analyzing patterns across {selectedSessions.length} sessions...</p>
+          </div>
+        )}
+
+        {insights && !insightsLoading && (
+          <div className="space-y-5">
+
+            {/* Score */}
+            <div className="flex items-center gap-4 p-4 rounded-lg" style={{ backgroundColor: "rgba(46,158,143,0.05)" }}>
+              <div className="text-center">
+                <div
+                  className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold text-white"
+                  style={{ backgroundColor: insights.score >= 7 ? "#2E9E8F" : insights.score >= 5 ? "#F59E0B" : "#EF4444" }}
+                >
+                  {insights.score}
+                </div>
+                <p className="text-xs text-[#6B7280] mt-1">/ 10</p>
+              </div>
+              <div>
+                <p className="text-sm font-medium text-[#2A2B30] mb-1">
+                  Group Effectiveness Score — {selectedSessions.length} sessions
+                </p>
+                <p className="text-sm text-[#6B7280]">{insights.summary}</p>
+              </div>
+            </div>
+
+            {/* Consistent Patterns */}
+            <div>
+              <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+                Consistent Patterns Across Participants
+              </h4>
+              <ul className="space-y-2">
+                {insights.patterns?.map((s, i) => (
+                  <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
+                    <span className="text-green-500 mt-0.5 flex-shrink-0">✓</span>
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Improvements */}
+            <div>
+              <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                Areas to Improve
+              </h4>
+              <ul className="space-y-2">
+                {insights.improvements?.map((s, i) => (
+                  <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
+                    <span className="text-amber-500 mt-0.5 flex-shrink-0">!</span>
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Recommendations */}
+            <div>
+              <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-[#2E9E8F] inline-block" />
+                Actionable Recommendations for Advertiser
+              </h4>
+              <ul className="space-y-2">
+                {insights.recommendations?.map((s, i) => (
+                  <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
+                    <span className="text-[#2E9E8F] font-bold mt-0.5 flex-shrink-0">{i + 1}.</span>
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <p className="text-xs text-[#6B7280] border-t border-[#E0E4E8] pt-3">
+              AI-generated analysis based on aggregated eye-tracking AOI data from {selectedSessions.length} sessions. For research purposes only.
+            </p>
           </div>
         )}
       </div>

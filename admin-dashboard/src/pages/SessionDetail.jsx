@@ -102,7 +102,7 @@ export default function SessionDetail() {
 
     try {
       const response = await fetch(
-        "https://generateinsights-d4oxvijnea-uc.a.run.app", 
+        "https://us-central1-eyetract.cloudfunctions.net/generateInsights", 
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
