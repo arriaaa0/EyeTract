@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { ref, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
-import { ChevronRight, ArrowLeft, AlertCircle } from "lucide-react";
+import { ChevronRight, ArrowLeft, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "../components/Button";
 import { HeatmapLegend } from "../components/HeatmapLegend";
 import { StatusBadge } from "../components/StatusBadge";
@@ -22,6 +22,11 @@ export default function SessionDetail() {
   const [heatmapUrl, setHeatmapUrl] = useState(null);
   const [adImageUrl, setAdImageUrl] = useState(null);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
+
+  // AI Insights state
+  const [insights, setInsights] = useState(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState("");
 
   useEffect(() => {
     const fetchSession = async () => {
@@ -85,6 +90,48 @@ export default function SessionDetail() {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
     return `${m}m ${s}s`;
+  };
+
+ const generateInsights = async () => {
+    if (!session) return;
+    setInsightsLoading(true);
+    setInsightsError("");
+    setInsights(null);
+
+    const aoiMetrics = buildAoiMetrics(session);
+
+    try {
+      const response = await fetch(
+        "https://generateinsights-d4oxvijnea-uc.a.run.app", 
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            adMaterialId: session.adMaterialId,
+            participantGroup: session.participantGroup,
+            durationSeconds: session.durationSeconds,
+            totalGazePoints: session.totalGazePoints,
+            topZone: session.topZone,
+            aoiMetrics,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (data.error) {
+        setInsightsError(data.error);
+      } else {
+        setInsights(data);
+      }
+    } catch (err) {
+      console.error("AI insights error:", err);
+      setInsightsError(
+        "Failed to generate insights. Please check your connection and try again."
+      );
+    } finally {
+      setInsightsLoading(false);
+    }
   };
 
   if (loading) {
@@ -154,7 +201,6 @@ export default function SessionDetail() {
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
 
-            {/* Header + view mode toggle */}
             <div className="flex items-start justify-between mb-4 gap-4 flex-wrap">
               <div>
                 <h2 className="text-lg font-semibold text-[#2A2B30]">
@@ -165,7 +211,6 @@ export default function SessionDetail() {
                 </p>
               </div>
 
-              {/* 3-way view mode selector */}
               <div className="flex rounded-lg border border-[#E0E4E8] overflow-hidden text-sm">
                 {[
                   { mode: VIEW_HEATMAP, label: "Heatmap" },
@@ -187,7 +232,6 @@ export default function SessionDetail() {
               </div>
             </div>
 
-            {/* Image viewer */}
             <div
               className="relative w-full bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center mx-auto"
               style={{ aspectRatio: "9/16", maxHeight: "520px", maxWidth: "292px" }}
@@ -199,14 +243,9 @@ export default function SessionDetail() {
                 </div>
               ) : (
                 <>
-                  {/* AD ONLY mode */}
                   {viewMode === VIEW_AD && (
                     adImageUrl ? (
-                      <img
-                        src={adImageUrl}
-                        alt="Advertisement material"
-                        className="w-full h-full object-contain"
-                      />
+                      <img src={adImageUrl} alt="Advertisement material" className="w-full h-full object-contain" />
                     ) : (
                       <div className="text-center p-8">
                         <div className="w-24 h-24 mx-auto mb-4 bg-[#E0E4E8] rounded-lg flex items-center justify-center">
@@ -218,20 +257,13 @@ export default function SessionDetail() {
                     )
                   )}
 
-                  {/* HEATMAP ONLY mode */}
                   {viewMode === VIEW_HEATMAP && (
                     heatmapUrl ? (
-                      <img
-                        src={heatmapUrl}
-                        alt="Heatmap"
-                        className="w-full h-full object-contain"
-                      />
+                      <img src={heatmapUrl} alt="Heatmap" className="w-full h-full object-contain" />
                     ) : (
                       <div
                         className="absolute inset-0 flex flex-col items-center justify-center"
-                        style={{
-                          background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
-                        }}
+                        style={{ background: "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)" }}
                       >
                         <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full mt-auto mb-3">
                           Heatmap preview — real image will appear once mobile app syncs
@@ -240,32 +272,22 @@ export default function SessionDetail() {
                     )
                   )}
 
-                  {/* OVERLAY mode — ad image underneath, heatmap on top */}
                   {viewMode === VIEW_OVERLAY && (
                     <div className="relative w-full h-full">
-                      {/* Base ad image */}
                       {adImageUrl ? (
-                        <img
-                          src={adImageUrl}
-                          alt="Advertisement"
-                          className="absolute inset-0 w-full h-full object-contain"
-                        />
-                     ) : (
-                      <div className="absolute inset-0 flex items-center justify-center bg-[#F4F6F8]">
-                        <div className="text-center">
-                          <span className="text-4xl">📢</span>
-                          <p className="text-xs text-[#6B7280] mt-2">{session.adMaterialId}</p>
+                        <img src={adImageUrl} alt="Advertisement" className="absolute inset-0 w-full h-full object-contain" />
+                      ) : (
+                        <div className="absolute inset-0 flex items-center justify-center bg-[#F4F6F8]">
+                          <div className="text-center">
+                            <span className="text-4xl">📢</span>
+                            <p className="text-xs text-[#6B7280] mt-2">{session.adMaterialId}</p>
+                          </div>
                         </div>
-                      </div>
-                    )}
-
-                    {/* Dark dim layer — gets more opaque as heatmap slider increases */}
-                    <div
-                      className="ad-dim-overlay absolute inset-0 bg-black rounded-lg"
-                      style={{ opacity: 0.42, pointerEvents: "none" }}
-                    />
-
-                      {/* Heatmap overlay on top at 70% opacity */}
+                      )}
+                      <div
+                        className="ad-dim-overlay absolute inset-0 bg-black rounded-lg"
+                        style={{ opacity: 0.42, pointerEvents: "none" }}
+                      />
                       {heatmapUrl ? (
                         <img
                           src={heatmapUrl}
@@ -276,13 +298,9 @@ export default function SessionDetail() {
                       ) : (
                         <div
                           className="absolute inset-0"
-                          style={{
-                            background: "radial-gradient(ellipse at center, rgba(239,68,68,0.5) 0%, rgba(251,191,36,0.3) 25%, rgba(34,197,94,0.2) 50%, transparent 75%)",
-                          }}
+                          style={{ background: "radial-gradient(ellipse at center, rgba(239,68,68,0.5) 0%, rgba(251,191,36,0.3) 25%, rgba(34,197,94,0.2) 50%, transparent 75%)" }}
                         />
                       )}
-
-                      {/* Overlay label */}
                       <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-max">
                         <span className="text-xs text-white bg-black/40 px-3 py-1 rounded-full whitespace-nowrap">
                           Heatmap overlaid on advertisement
@@ -294,32 +312,26 @@ export default function SessionDetail() {
               )}
             </div>
 
-            {/* Opacity slider — only shows in overlay mode */}
-           {viewMode === VIEW_OVERLAY && heatmapUrl && (
-            <div className="mt-3 flex items-center gap-3">
-              <span className="text-xs text-[#6B7280] whitespace-nowrap">Heatmap opacity</span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                defaultValue="70"
-                className="flex-1 accent-[#2E9E8F]"
-                onChange={(e) => {
-                  const val = e.target.value / 100;
-                  // Heatmap becomes more visible
-                  const imgs = document.querySelectorAll(".heatmap-overlay-img");
-                  imgs.forEach((img) => { img.style.opacity = val; });
-                  // Ad darkens as heatmap becomes more prominent
-                  const dims = document.querySelectorAll(".ad-dim-overlay");
-                  dims.forEach((dim) => { dim.style.opacity = val * 0.6; });
-                  // Update label
-                  const label = document.querySelector(".opacity-label");
-                  if (label) label.textContent = `${Math.round(val * 100)}%`;
-                }}
-              />
-              <span className="opacity-label text-xs text-[#6B7280] whitespace-nowrap">70%</span>
-            </div>
-          )}
+            {viewMode === VIEW_OVERLAY && heatmapUrl && (
+              <div className="mt-3 flex items-center gap-3">
+                <span className="text-xs text-[#6B7280] whitespace-nowrap">Heatmap opacity</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  defaultValue="70"
+                  className="flex-1 accent-[#2E9E8F]"
+                  onChange={(e) => {
+                    const val = e.target.value / 100;
+                    document.querySelectorAll(".heatmap-overlay-img").forEach((img) => { img.style.opacity = val; });
+                    document.querySelectorAll(".ad-dim-overlay").forEach((dim) => { dim.style.opacity = val * 0.6; });
+                    const label = document.querySelector(".opacity-label");
+                    if (label) label.textContent = `${Math.round(val * 100)}%`;
+                  }}
+                />
+                <span className="opacity-label text-xs text-[#6B7280] whitespace-nowrap">70%</span>
+              </div>
+            )}
 
             <HeatmapLegend />
           </div>
@@ -348,10 +360,7 @@ export default function SessionDetail() {
                             <div className="flex-1 bg-[#E0E4E8] rounded-full h-2 overflow-hidden max-w-[200px]">
                               <div
                                 className="h-full rounded-full"
-                                style={{
-                                  width: `${metric.attentionPercent}%`,
-                                  backgroundColor: "#2E9E8F",
-                                }}
+                                style={{ width: `${metric.attentionPercent}%`, backgroundColor: "#2E9E8F" }}
                               />
                             </div>
                             <span className="font-medium">{metric.attentionPercent}%</span>
@@ -369,6 +378,121 @@ export default function SessionDetail() {
               <p className="text-sm text-[#6B7280] text-center py-4">
                 No AOI metrics available for this session.
               </p>
+            )}
+          </div>
+
+          {/* AI Insights Panel */}
+          <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-[#2E9E8F]" />
+                <h3 className="text-lg font-semibold text-[#2A2B30]">AI Insights</h3>
+              </div>
+              <Button
+                onClick={generateInsights}
+                disabled={insightsLoading || aoiMetrics.length === 0}
+              >
+                {insightsLoading ? (
+                  <span className="flex items-center gap-2">
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Analyzing...
+                  </span>
+                ) : insights ? "Regenerate" : "Generate Insights"}
+              </Button>
+            </div>
+
+            {insightsError && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-600 mb-4">
+                {insightsError}
+              </div>
+            )}
+
+            {!insights && !insightsLoading && !insightsError && (
+              <div className="text-center py-8 text-[#6B7280]">
+                <Sparkles className="w-10 h-10 mx-auto mb-3 opacity-30" />
+                <p className="text-sm">Click "Generate Insights" to get AI-powered recommendations based on this session's attention data.</p>
+              </div>
+            )}
+
+            {insightsLoading && (
+              <div className="text-center py-8 text-[#6B7280]">
+                <div className="w-8 h-8 border-4 border-[#2E9E8F] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+                <p className="text-sm">Analyzing attention patterns...</p>
+              </div>
+            )}
+
+            {insights && !insightsLoading && (
+              <div className="space-y-5">
+
+                {/* Score */}
+                <div className="flex items-center gap-4 p-4 rounded-lg" style={{ backgroundColor: "rgba(46,158,143,0.05)" }}>
+                  <div className="text-center">
+                    <div
+                      className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold text-white"
+                      style={{ backgroundColor: insights.score >= 7 ? "#2E9E8F" : insights.score >= 5 ? "#F59E0B" : "#EF4444" }}
+                    >
+                      {insights.score}
+                    </div>
+                    <p className="text-xs text-[#6B7280] mt-1">/ 10</p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-[#2A2B30] mb-1">Attention Effectiveness Score</p>
+                    <p className="text-sm text-[#6B7280]">{insights.summary}</p>
+                  </div>
+                </div>
+
+                {/* Strengths */}
+                <div>
+                  <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+                    What's Working
+                  </h4>
+                  <ul className="space-y-2">
+                    {insights.strengths.map((s, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
+                        <span className="text-green-500 mt-0.5 flex-shrink-0">✓</span>
+                        {s}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Improvements */}
+                <div>
+                  <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                    Areas to Improve
+                  </h4>
+                  <ul className="space-y-2">
+                    {insights.improvements.map((s, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
+                        <span className="text-amber-500 mt-0.5 flex-shrink-0">!</span>
+                        {s}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Recommendations */}
+                <div>
+                  <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-[#2E9E8F] inline-block" />
+                    Actionable Recommendations
+                  </h4>
+                  <ul className="space-y-2">
+                    {insights.recommendations.map((s, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
+                        <span className="text-[#2E9E8F] font-bold mt-0.5 flex-shrink-0">{i + 1}.</span>
+                        {s}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <p className="text-xs text-[#6B7280] border-t border-[#E0E4E8] pt-3">
+                  AI-generated analysis based on eye-tracking AOI data. For research purposes only.
+                </p>
+              </div>
             )}
           </div>
         </div>
