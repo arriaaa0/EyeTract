@@ -1,123 +1,139 @@
-console.log("VERTEX AI DEPLOY 2026-05-19");
+console.log("VERTEX AI DEPLOY SAFE MODE");
 
 const { onRequest } = require("firebase-functions/v2/https");
 const corsLib = require("cors")({ origin: true });
 
-const { VertexAI } = require("@google-cloud/vertexai");
+// =============================
+// SAFE IMPORT (prevents crash)
+// =============================
+let VertexAI;
+let model;
 
-// Vertex AI client
-const vertexAI = new VertexAI({
-  project: "eyetract",
-  location: "us-central1",
-});
+try {
+  ({ VertexAI } = require("@google-cloud/vertexai"));
 
-// ✅ FIXED MODEL (correct Vertex format)
-const model = vertexAI.getGenerativeModel({
-  model: "gemini-2.5-flash",
-});
+  const vertexAI = new VertexAI({
+    project: "eyetract",
+    location: "us-central1",
+  });
 
-exports.generateInsights = onRequest(async (req, res) => {
+  model = vertexAI.getGenerativeModel({
+    model: "gemini-2.5-flash",
+  });
+
+  console.log("Vertex AI initialized successfully");
+} catch (err) {
+  console.error("Vertex AI init failed:", err);
+}
+
+// =============================
+// INSIGHTS FUNCTION
+// =============================
+exports.generateInsights = onRequest((req, res) => {
   corsLib(req, res, async () => {
-    if (req.method !== "POST") {
-      return res.status(405).json({ error: "Method not allowed" });
-    }
-
     try {
+      if (req.method !== "POST") {
+        return res.status(405).json({ error: "Method not allowed" });
+      }
+
       const {
         adMaterialId,
         participantGroup,
         durationSeconds,
         totalGazePoints,
         topZone,
-        aoiMetrics,
-      } = req.body;
+        aoiMetrics = [],
+      } = req.body || {};
 
-      if (!aoiMetrics || aoiMetrics.length === 0) {
-        return res.status(400).json({ error: "No AOI metrics provided" });
+      // 🔴 HARD FALLBACK (prevents total crash)
+      if (!model) {
+        return res.status(200).json({
+          summary: "AI offline (safe mode)",
+          strengths: ["System running"],
+          improvements: ["AI not initialized"],
+          recommendations: ["Retry later"],
+          score: 5,
+        });
       }
 
-      const aoiSummary = aoiMetrics
-        .map((m) => `${m.zone}: ${m.attentionPercent}%`)
+      const aoiSummary = (aoiMetrics || [])
+        .map((m) => `${m.zone || "Unknown"}: ${m.attentionPercent || 0}%`)
         .join(", ");
 
-      // =========================
-      // STEP 6: FIXED PROMPT (STRICT JSON RULES)
-      // =========================
       const prompt = `
-You are an expert advertising research analyst.
+You are an advertising analyst.
 
-Analyze this eye-tracking data:
+Return ONLY valid JSON.
 
-Ad: ${adMaterialId}
+Ad: ${adMaterialId || "Unknown"}
 Group: ${participantGroup || "Unknown"}
-Duration: ${durationSeconds || 0}s
+Duration: ${durationSeconds || 0}
 Gaze Points: ${totalGazePoints || 0}
 Top Zone: ${topZone || "N/A"}
 AOI: ${aoiSummary}
 
-Return ONLY raw JSON.
-Do not use markdown.
-Do not use code blocks.
-Do not explain anything.
-
 Format:
 {
-  "summary": "...",
-  "strengths": ["...", "...", "..."],
-  "improvements": ["...", "...", "..."],
-  "recommendations": ["...", "...", "..."],
+  "summary": "",
+  "strengths": [],
+  "improvements": [],
+  "recommendations": [],
   "score": 1
 }
-      `;
+`;
 
-      // =========================
-      // STEP 7: CALL MODEL
-      // =========================
       const result = await model.generateContent(prompt);
 
-      const response = result.response;
-
       const text =
-        response.candidates?.[0]?.content?.parts?.[0]?.text;
+        result?.response?.candidates?.[0]?.content?.parts?.[0]?.text;
 
-      if (!text) {
-        throw new Error("Empty Vertex response text");
+      // 🔴 CRITICAL FIX: prevent crash if empty
+      if (!text || typeof text !== "string") {
+        return res.status(200).json({
+          summary: "AI returned empty response",
+          strengths: [],
+          improvements: ["No AI output"],
+          recommendations: ["Retry request"],
+          score: 5,
+        });
       }
 
-      console.log("VERTEX RAW:", text);
-
-      if (!text) {
-        throw new Error("Empty Vertex response");
-      }
-
-      // =========================
-      // STEP 8: CLEAN RESPONSE SAFELY
-      // =========================
-      let clean = text.replace(/```.*?```/gs, "").trim();
+      let clean = text.replace(/```/g, "").trim();
 
       const first = clean.indexOf("{");
       const last = clean.lastIndexOf("}");
 
-      if (first !== -1 && last !== -1) {
-        clean = clean.substring(first, last + 1);
+      if (first === -1 || last === -1) {
+        return res.status(200).json({
+          summary: "Invalid AI format",
+          strengths: [],
+          improvements: ["Bad formatting"],
+          recommendations: ["Retry"],
+          score: 5,
+        });
       }
 
-      // =========================
-      // STEP 9: PARSE SAFELY (NO CRASHES)
-      // =========================
+      clean = clean.substring(first, last + 1);
+
       let parsed;
       try {
         parsed = JSON.parse(clean);
       } catch (err) {
-        console.error("Invalid JSON from model:", clean);
-        throw new Error("Model returned invalid JSON");
+        return res.status(200).json({
+          summary: "Parse failed but handled safely",
+          strengths: [],
+          improvements: ["JSON malformed"],
+          recommendations: ["Retry"],
+          score: 5,
+        });
       }
 
       return res.status(200).json(parsed);
     } catch (err) {
-      console.error("VERTEX ERROR:", err);
+      console.error("generateInsights CRASH:", err);
+
       return res.status(500).json({
-        error: "Vertex AI failed",
+        error: "Backend failed safely",
         details: err.message,
       });
     }
