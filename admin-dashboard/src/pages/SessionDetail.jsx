@@ -23,7 +23,6 @@ export default function SessionDetail() {
   const [adImageUrl, setAdImageUrl] = useState(null);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
 
-  // AI Insights state
   const [insights, setInsights] = useState(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
@@ -92,8 +91,9 @@ export default function SessionDetail() {
     return `${m}m ${s}s`;
   };
 
- const generateInsights = async () => {
+  const generateInsights = async () => {
     if (!session) return;
+
     setInsightsLoading(true);
     setInsightsError("");
     setInsights(null);
@@ -102,7 +102,7 @@ export default function SessionDetail() {
 
     try {
       const response = await fetch(
-        "https://us-central1-eyetract.cloudfunctions.net/generateInsights", 
+        "https://us-central1-eyetract.cloudfunctions.net/generateInsights",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -118,17 +118,26 @@ export default function SessionDetail() {
       );
 
       const data = await response.json();
+      console.log("AI response:", data);
 
-      if (data.error) {
-        setInsightsError(data.error);
-      } else {
-        setInsights(data);
+      if (!response.ok) {
+        console.error("Backend error:", data);
+        setInsightsError(data.error || "Failed to generate insights");
+        return;
       }
+
+      const safeData = {
+        summary: data.summary || "No summary returned",
+        score: data.score ?? 0,
+        strengths: data.strengths || [],
+        improvements: data.improvements || [],
+        recommendations: data.recommendations || [],
+      };
+
+      setInsights(safeData);
     } catch (err) {
-      console.error("AI insights error:", err);
-      setInsightsError(
-        "Failed to generate insights. Please check your connection and try again."
-      );
+      console.error("AI insights fetch error:", err);
+      setInsightsError("Failed to connect to AI service.");
     } finally {
       setInsightsLoading(false);
     }
@@ -179,7 +188,6 @@ export default function SessionDetail() {
   return (
     <div className="p-6">
 
-      {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-[#6B7280] mb-4">
         <button onClick={() => navigate("/sessions")} className="hover:text-[#2E9E8F]">
           Sessions
@@ -197,7 +205,6 @@ export default function SessionDetail() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Left — Heatmap Viewer */}
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-white rounded-lg shadow-sm border border-[#E0E4E8] p-6">
 
@@ -421,10 +428,9 @@ export default function SessionDetail() {
               </div>
             )}
 
-            {insights && !insightsLoading && (
+            {insights && !insightsLoading && insights.summary && (
               <div className="space-y-5">
 
-                {/* Score */}
                 <div className="flex items-center gap-4 p-4 rounded-lg" style={{ backgroundColor: "rgba(46,158,143,0.05)" }}>
                   <div className="text-center">
                     <div
@@ -441,14 +447,13 @@ export default function SessionDetail() {
                   </div>
                 </div>
 
-                {/* Strengths */}
                 <div>
                   <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
                     What's Working
                   </h4>
                   <ul className="space-y-2">
-                    {insights.strengths.map((s, i) => (
+                    {(insights.strengths || []).map((s, i) => (
                       <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
                         <span className="text-green-500 mt-0.5 flex-shrink-0">✓</span>
                         {s}
@@ -457,14 +462,13 @@ export default function SessionDetail() {
                   </ul>
                 </div>
 
-                {/* Improvements */}
                 <div>
                   <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
                     Areas to Improve
                   </h4>
                   <ul className="space-y-2">
-                    {insights.improvements.map((s, i) => (
+                    {(insights.improvements || []).map((s, i) => (
                       <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
                         <span className="text-amber-500 mt-0.5 flex-shrink-0">!</span>
                         {s}
@@ -473,14 +477,13 @@ export default function SessionDetail() {
                   </ul>
                 </div>
 
-                {/* Recommendations */}
                 <div>
                   <h4 className="text-sm font-semibold text-[#2A2B30] mb-2 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-[#2E9E8F] inline-block" />
                     Actionable Recommendations
                   </h4>
                   <ul className="space-y-2">
-                    {insights.recommendations.map((s, i) => (
+                    {(insights.recommendations || []).map((s, i) => (
                       <li key={i} className="flex items-start gap-2 text-sm text-[#2A2B30]">
                         <span className="text-[#2E9E8F] font-bold mt-0.5 flex-shrink-0">{i + 1}.</span>
                         {s}
