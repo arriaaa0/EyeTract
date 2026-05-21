@@ -3,9 +3,6 @@ console.log("VERTEX AI DEPLOY SAFE MODE");
 const { onRequest } = require("firebase-functions/v2/https");
 const corsLib = require("cors")({ origin: true });
 
-// =============================
-// SAFE IMPORT (prevents crash)
-// =============================
 let VertexAI;
 let model;
 
@@ -26,9 +23,6 @@ try {
   console.error("Vertex AI init failed:", err);
 }
 
-// =============================
-// INSIGHTS FUNCTION
-// =============================
 exports.generateInsights = onRequest((req, res) => {
   corsLib(req, res, async () => {
     try {
@@ -45,36 +39,86 @@ exports.generateInsights = onRequest((req, res) => {
         aoiMetrics = [],
       } = req.body || {};
 
-      // 🔴 HARD FALLBACK (prevents total crash)
       if (!model) {
         return res.status(200).json({
           summary: "AI offline (safe mode)",
           strengths: ["System running"],
-          improvements: ["AI not initialized"],
+          improvements: ["Vertex AI not initialized"],
           recommendations: ["Retry later"],
           score: 5,
         });
       }
 
+      const isComparison =
+        Array.isArray(aoiMetrics) &&
+        aoiMetrics.length > 1 &&
+        aoiMetrics[0]?.sessionsIncluded !== undefined;
+
       const aoiSummary = (aoiMetrics || [])
-        .map((m) => `${m.zone || "Unknown"}: ${m.attentionPercent || 0}%`)
+        .map((m) => {
+          const value = Number(m.avgAttention ?? m.attentionPercent ?? 0);
+          return `${m.zone || "Unknown"}: ${value}%`;
+        })
         .join(", ");
 
-      const prompt = `
-You are an advertising analyst.
+      if (!aoiMetrics) {
+        return res.status(200).json({
+          summary: "No AOI data available",
+          strengths: [],
+          improvements: ["Missing AOI data"],
+          recommendations: ["Check data pipeline"],
+          score: 5,
+        });
+      }
 
-Return ONLY valid JSON.
+      // =============================
+      // PROMPT
+      // =============================
+      const prompt = `
+You are an expert eye-tracking and advertising analytics AI.
+
+CRITICAL RULES:
+- DO NOT use subjective marketing language (e.g. "effectively", "strong", "poor", "successful")
+- ONLY describe numeric AOI values
+- ALWAYS base conclusions ONLY on percentages provided
+- DO NOT infer emotional or marketing performance
+- DO NOT use vague qualitative words — every sentence must reference a specific percentage or zone name
+
+SCORING RULE:
+- Score MUST be derived ONLY from AOI distribution:
+  - High concentration (>60% in one zone) = 2–4
+  - Balanced distribution = 5–7
+  - No clear focus = 3–6
+- NEVER assign extreme scores (1 or 10) unless data is extreme
+- Score must mathematically reflect AOI distribution, not language tone
+
+MODE:
+${isComparison ? "COMPARISON (MULTI-SESSION ANALYSIS)" : "SESSION DETAIL (SINGLE SESSION ANALYSIS)"}
+
+INPUT:
 
 Ad: ${adMaterialId || "Unknown"}
 Group: ${participantGroup || "Unknown"}
+
 Duration: ${durationSeconds || 0}
 Gaze Points: ${totalGazePoints || 0}
 Top Zone: ${topZone || "N/A"}
-AOI: ${aoiSummary}
 
-Format:
+AOI DATA:
+${aoiSummary || "No AOI breakdown available"}
+
+OUTPUT FORMAT RULES:
+- Return JSON only, no markdown, no explanation outside the JSON
+- summary: 2–3 sentences, numeric only, no subjective words
+- strengths: list of observations tied to specific percentages
+- improvements: list of zones with low attention and their exact values
+- recommendations: list of data-driven suggestions referencing zone names
+- score: single integer derived from AOI distribution rules above
+
+OUTPUT JSON ONLY:
 {
   "summary": "",
+  "mode": "${isComparison ? "comparison" : "single"}",
   "strengths": [],
   "improvements": [],
   "recommendations": [],
@@ -87,7 +131,6 @@ Format:
       const text =
         result?.response?.candidates?.[0]?.content?.parts?.[0]?.text;
 
-      // 🔴 CRITICAL FIX: prevent crash if empty
       if (!text || typeof text !== "string") {
         return res.status(200).json({
           summary: "AI returned empty response",
@@ -108,7 +151,7 @@ Format:
           summary: "Invalid AI format",
           strengths: [],
           improvements: ["Bad formatting"],
-          recommendations: ["Retry"],
+          recommendations: ["Retry request"],
           score: 5,
         });
       }
@@ -120,10 +163,10 @@ Format:
         parsed = JSON.parse(clean);
       } catch (err) {
         return res.status(200).json({
-          summary: "Parse failed but handled safely",
+          summary: "Parse failed safely handled",
           strengths: [],
-          improvements: ["JSON malformed"],
-          recommendations: ["Retry"],
+          improvements: ["Invalid JSON"],
+          recommendations: ["Retry request"],
           score: 5,
         });
       }

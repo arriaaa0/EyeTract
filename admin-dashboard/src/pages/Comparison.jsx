@@ -117,7 +117,7 @@ export default function Comparison() {
     setInsightsError("");
   }, [selectedIds]);
 
-  const generateAggregatedInsights = async () => {
+  const generateInsights = async () => {
     if (selectedSessions.length === 0) return;
     setInsightsLoading(true);
     setInsightsError("");
@@ -128,15 +128,28 @@ export default function Comparison() {
 
     try {
       const response = await fetch(
-        "https://us-central1-eyetract.cloudfunctions.net/generateAggregatedInsights",
+        "https://us-central1-eyetract.cloudfunctions.net/generateInsights",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             adMaterialId,
-            sessionCount: selectedSessions.length,
-            participantGroups,
-            aggregatedMetrics,
+            participantGroup: participantGroups,
+            durationSeconds:
+              selectedSessions.reduce(
+                (sum, s) => sum + Number(s.durationSeconds || 0),
+                0
+              ),
+
+            totalGazePoints:
+              selectedSessions.reduce(
+                (sum, s) => sum + Number(s.totalGazePoints || 0),
+                0
+              ),
+
+            topZone: topZone?.zone || "N/A",
+
+            aoiMetrics: aggregatedMetrics,
           }),
         }
       );
@@ -398,7 +411,7 @@ export default function Comparison() {
             <h2 className="text-lg font-semibold text-[#2A2B30]">Aggregated AI Insights</h2>
           </div>
           <Button
-            onClick={generateAggregatedInsights}
+            onClick={generateInsights}
             disabled={insightsLoading || selectedSessions.length === 0 || aggregatedMetrics.length === 0}
           >
             {insightsLoading ? (
