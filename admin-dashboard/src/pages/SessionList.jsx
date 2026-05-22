@@ -23,6 +23,8 @@ export default function SessionList() {
   const [archiveConfirm, setArchiveConfirm] = useState(null);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const sessionsPerPage = 10;
 
   // Restore filters from sessionStorage
   useEffect(() => {
@@ -44,6 +46,11 @@ export default function SessionList() {
       JSON.stringify({ search: searchQuery, ad: filterAd, group: filterGroup, dateFrom, dateTo })
     );
   }, [searchQuery, filterAd, filterGroup, dateFrom, dateTo]);
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, filterAd, filterGroup, dateFrom, dateTo, showArchived]);
 
   // Real-time Firestore listener
   useEffect(() => {
@@ -87,6 +94,13 @@ export default function SessionList() {
     const matchesDateTo = !dateTo || session.dateConducted <= dateTo;
     return matchesSearch && matchesAd && matchesGroup && matchesDateFrom && matchesDateTo;
   });
+
+  // Pagination
+  const totalPages = Math.ceil(filteredSessions.length / sessionsPerPage);
+  const paginatedSessions = filteredSessions.slice(
+    (currentPage - 1) * sessionsPerPage,
+    currentPage * sessionsPerPage
+  );
 
   const activeSessions = sessions.filter((s) => s.archivedStatus !== "Archived");
   const archivedCount = sessions.filter((s) => s.archivedStatus === "Archived").length;
@@ -147,7 +161,6 @@ export default function SessionList() {
             <h2 className="text-lg font-semibold text-[#2A2B30]">
               {showArchived ? "Archived Sessions" : "All Sessions"}
             </h2>
-            {/* Show Archived toggle — Super Admin and IT Admin only */}
             {["Super Admin", "IT Admin"].includes(userRole) && (
               <button
                 onClick={() => setShowArchived(!showArchived)}
@@ -158,15 +171,9 @@ export default function SessionList() {
                 }`}
               >
                 {showArchived ? (
-                  <>
-                    <ArchiveRestore className="w-4 h-4" />
-                    Hide Archived ({archivedCount})
-                  </>
+                  <><ArchiveRestore className="w-4 h-4" />Hide Archived ({archivedCount})</>
                 ) : (
-                  <>
-                    <Archive className="w-4 h-4" />
-                    Show Archived {archivedCount > 0 && `(${archivedCount})`}
-                  </>
+                  <><Archive className="w-4 h-4" />Show Archived {archivedCount > 0 && `(${archivedCount})`}</>
                 )}
               </button>
             )}
@@ -276,7 +283,7 @@ export default function SessionList() {
                   </td>
                 </tr>
               ) : (
-                filteredSessions.map((session) => (
+                paginatedSessions.map((session) => (
                   <tr
                     key={session.id}
                     className={`hover:bg-[#F4F6F8]/50 transition-colors cursor-pointer ${
@@ -320,9 +327,9 @@ export default function SessionList() {
                           }`}
                         >
                           {session.archivedStatus === "Archived" ? (
-                            <><ArchiveRestore className="w-4 h-4" /> Restore</>
+                            <><ArchiveRestore className="w-4 h-4" />Restore</>
                           ) : (
-                            <><Archive className="w-4 h-4" /> Archive</>
+                            <><Archive className="w-4 h-4" />Archive</>
                           )}
                         </button>
                       </td>
@@ -334,13 +341,68 @@ export default function SessionList() {
           </table>
         </div>
 
-        <div className="px-6 py-4 border-t border-[#E0E4E8] flex items-center justify-between">
+        {/* Footer — count + pagination */}
+        <div className="px-6 py-4 border-t border-[#E0E4E8] flex items-center justify-between flex-wrap gap-3">
           <p className="text-sm text-[#6B7280]">
-            Showing {filteredSessions.length} of {showArchived ? archivedCount : activeSessions.length} {showArchived ? "archived" : "active"} sessions
+            Showing{" "}
+            {filteredSessions.length === 0
+              ? 0
+              : (currentPage - 1) * sessionsPerPage + 1}
+            –{Math.min(currentPage * sessionsPerPage, filteredSessions.length)} of{" "}
+            {filteredSessions.length}{" "}
+            {showArchived ? "archived" : "active"} sessions
           </p>
-          <p className="text-xs text-[#6B7280] italic">
-            Pagination available when sessions exceed 10 records.
-          </p>
+
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg border border-[#E0E4E8] text-sm text-[#6B7280] hover:bg-[#F4F6F8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Previous
+              </button>
+
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
+                if (
+                  page === 1 ||
+                  page === totalPages ||
+                  page === currentPage ||
+                  page === currentPage - 1 ||
+                  page === currentPage + 1
+                ) {
+                  return (
+                    <button
+                      key={page}
+                      onClick={() => setCurrentPage(page)}
+                      className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                        page === currentPage
+                          ? "text-white"
+                          : "border border-[#E0E4E8] text-[#6B7280] hover:bg-[#F4F6F8]"
+                      }`}
+                      style={page === currentPage ? { backgroundColor: "#2E9E8F" } : {}}
+                    >
+                      {page}
+                    </button>
+                  );
+                }
+                if (page === currentPage - 2 || page === currentPage + 2) {
+                  return (
+                    <span key={page} className="px-1 text-[#6B7280] text-sm">...</span>
+                  );
+                }
+                return null;
+              })}
+
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg border border-[#E0E4E8] text-sm text-[#6B7280] hover:bg-[#F4F6F8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
