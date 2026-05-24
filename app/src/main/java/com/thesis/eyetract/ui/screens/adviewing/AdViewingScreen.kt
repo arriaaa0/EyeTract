@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.Executors
 
-private const val MIN_VIEWING_SECONDS = 10
+private const val MIN_VIEWING_SECONDS = 30
 private const val GAZE_SETTLE_SECONDS = 2
 
 @Composable
