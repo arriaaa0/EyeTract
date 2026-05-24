@@ -92,7 +92,11 @@ export default function Login() {
         <div className="bg-white rounded-xl shadow-2xl p-8">
           <div className="text-center mb-8">
             <div className="flex items-center justify-center gap-2 mb-2">
-              <Eye className="w-8 h-8" style={{ color: "#2E9E8F" }} />
+              <img
+                src="/eyetract-logo.png"
+                alt="EyeTract Logo"
+                className="w-20 h-20 object-contain mb-3"
+              />
               <h1 className="text-3xl font-bold" style={{ color: "#19475F" }}>
                 EyeTract
               </h1>
