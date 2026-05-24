@@ -297,6 +297,29 @@ class DatabaseHelper private constructor(
         }
     }
 
+    fun getHeatmapOutput(sessionId: String): Map<String, String>? {
+        return try {
+            val cursor = db.rawQuery(
+                "SELECT * FROM HEATMAP_OUTPUT WHERE session_id = ?",
+                arrayOf(sessionId)
+            )
+
+            val row = if (cursor.moveToFirst()) {
+                val map = mutableMapOf<String, String>()
+                for (i in 0 until cursor.columnCount) {
+                    map[cursor.getColumnName(i)] = cursor.getString(i) ?: ""
+                }
+                map
+            } else null
+
+            cursor.close()
+            row
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get heatmap output: ${e.message}")
+            null
+        }
+    }
+
     companion object {
         @Volatile
         private var instance: DatabaseHelper? = null

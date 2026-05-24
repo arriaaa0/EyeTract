@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.io.File
 
 class GazeViewModel(application: Application) : AndroidViewModel(application),
     FaceLandmarkerHelper.LandmarkListener {
@@ -312,6 +313,76 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
                 Log.e("EyeTract_Sync", "saveAndSync failed: ${e.message}", e)
                 withContext(Dispatchers.Main) {
                     onError(e.message ?: "Unknown error")
+                }
+            }
+        }
+    }
+
+    fun retrySyncSession(
+        context: Context,
+        session: Map<String, String>,
+        heatmapOutput: Map<String, String>,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
+
+                val sessionId = session["session_id"] ?: throw Exception("Missing session ID")
+                val storagePath = heatmapOutput["firebase_storage_path"] ?: "heatmaps/$sessionId.png"
+
+                val localHeatmapFile = File(context.filesDir, "heatmaps/$sessionId.png")
+
+                if (!localHeatmapFile.exists()) {
+                    throw Exception("Local heatmap file not found. Retry sync is only available for sessions saved after this update.")
+                }
+
+                val imageBytes = localHeatmapFile.readBytes()
+
+                Firebase.storage.reference
+                    .child(storagePath)
+                    .putBytes(imageBytes)
+                    .await()
+
+                val sessionData = hashMapOf(
+                    "sessionId" to sessionId,
+                    "participantCode" to (session["participant_code"] ?: sessionId),
+                    "adMaterialId" to (session["ad_material_id"] ?: ""),
+                    "participantGroup" to (session["participant_group"] ?: ""),
+                    "dateConducted" to (session["date_conducted"] ?: ""),
+                    "durationSeconds" to ((session["duration_seconds"] ?: "0").toIntOrNull() ?: 0),
+                    "totalGazePoints" to ((session["total_gaze_points"] ?: "0").toIntOrNull() ?: 0),
+                    "topZone" to (heatmapOutput["top_zone"] ?: ""),
+                    "heatmapPath" to storagePath,
+                    "aoiZone1Label" to (heatmapOutput["zone_1_label"] ?: ""),
+                    "aoiZone1Percent" to ((heatmapOutput["zone_1_percent"] ?: "0").toIntOrNull() ?: 0),
+                    "aoiZone2Label" to (heatmapOutput["zone_2_label"] ?: ""),
+                    "aoiZone2Percent" to ((heatmapOutput["zone_2_percent"] ?: "0").toIntOrNull() ?: 0),
+                    "aoiZone3Label" to (heatmapOutput["zone_3_label"] ?: ""),
+                    "aoiZone3Percent" to ((heatmapOutput["zone_3_percent"] ?: "0").toIntOrNull() ?: 0),
+                    "aoiZone4Label" to (heatmapOutput["zone_4_label"] ?: ""),
+                    "aoiZone4Percent" to ((heatmapOutput["zone_4_percent"] ?: "0").toIntOrNull() ?: 0)
+                )
+
+                Firebase.firestore
+                    .collection("sessions")
+                    .document(sessionId)
+                    .set(sessionData)
+                    .await()
+
+                db.markSessionSynced(sessionId)
+                db.markHeatmapSynced(sessionId)
+
+                Log.d("EyeTract_Sync", "Retry sync successful: $sessionId")
+
+                withContext(Dispatchers.Main) {
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                Log.e("EyeTract_Sync", "Retry sync failed: ${e.message}", e)
+                withContext(Dispatchers.Main) {
+                    onError(e.message ?: "Unknown retry sync error")
                 }
             }
         }

@@ -44,22 +44,22 @@ fun HeatmapResultScreen(
     onHome: () -> Unit,
     gazeViewModel: GazeViewModel = viewModel()
 ) {
-    val context       = LocalContext.current
-    val density       = LocalDensity.current
-    val scrollState   = rememberScrollState()
-    val gazeSamples   = remember { gazeViewModel.getGazeSnapshot() }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val gazeSamples = remember { gazeViewModel.getGazeSnapshot() }
 
-    var isSyncing      by remember { mutableStateOf(false) }
-    var isSynced       by remember { mutableStateOf(false) }
-    var syncError      by remember { mutableStateOf<String?>(null) }
-    var boxW           by remember { mutableIntStateOf(0) }
-    var boxH           by remember { mutableIntStateOf(0) }
+    var isSyncing by remember { mutableStateOf(false) }
+    var isSynced by remember { mutableStateOf(false) }
+    var syncError by remember { mutableStateOf<String?>(null) }
+    var boxW by remember { mutableIntStateOf(0) }
+    var boxH by remember { mutableIntStateOf(0) }
     var showFullScreen by remember { mutableStateOf(false) }
-    var adDownloadUrl  by remember { mutableStateOf<String?>(null) }
+    var adDownloadUrl by remember { mutableStateOf<String?>(null) }
 
-    var adLeft   by remember { mutableIntStateOf(0) }
-    var adTop    by remember { mutableIntStateOf(0) }
-    var adRight  by remember { mutableIntStateOf(0) }
+    var adLeft by remember { mutableIntStateOf(0) }
+    var adTop by remember { mutableIntStateOf(0) }
+    var adRight by remember { mutableIntStateOf(0) }
     var adBottom by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(adMaterialId) {
@@ -70,72 +70,75 @@ fun HeatmapResultScreen(
                     .document(adMaterialId)
                     .get()
                     .await()
+
                 adDownloadUrl = doc.getString("downloadUrl")
-            } catch (_: Exception) { }
+            } catch (_: Exception) {
+            }
         }
     }
 
     val adW = adRight - adLeft
     val adH = adBottom - adTop
 
-    val scaledSamples = gazeSamples.map {
-        it.copy(
-            x = it.x / 720f * adW,
-            y = it.y / 1604f * adH
-        )
-    }
-
-    val heatmapBitmap: Bitmap? by remember(adRight, adBottom) {
+    val heatmapBitmap: Bitmap? by remember(gazeSamples, adW, adH) {
         derivedStateOf {
-            if (adW > 0 && adH > 0 && scaledSamples.isNotEmpty())
-                HeatmapGenerator.generate(scaledSamples, adW, adH)
-            else null
+            if (adW > 0 && adH > 0 && gazeSamples.isNotEmpty()) {
+                HeatmapGenerator.generate(gazeSamples, adW, adH)
+            } else {
+                null
+            }
         }
     }
 
     val aoiStats = remember(gazeSamples, boxW, boxH) {
-        if (gazeSamples.isNotEmpty() && boxW > 0)
+        if (gazeSamples.isNotEmpty() && boxW > 0 && boxH > 0) {
             HeatmapGenerator.computeAoiStats(gazeSamples, boxW, boxH)
-        else emptyList()
+        } else {
+            emptyList()
+        }
     }
 
     val durationSecs = remember {
         if (gazeSamples.size >= 2) {
             val ms = gazeSamples.last().timestampMs - gazeSamples.first().timestampMs
             "%.1fs".format(ms / 1000f)
-        } else "—"
+        } else {
+            "—"
+        }
     }
 
     val durationInt = remember {
         if (gazeSamples.size >= 2) {
             ((gazeSamples.last().timestampMs - gazeSamples.first().timestampMs) / 1000).toInt()
-        } else 0
+        } else {
+            0
+        }
     }
 
-    val topZone   = aoiStats.firstOrNull()?.label ?: "—"
+    val topZone = aoiStats.firstOrNull()?.label ?: "—"
+
     val aoiColors = listOf(
-        Color(0xFFFF4444), Color(0xFFFF8800),
-        Color(0xFFFFFF00), Color(0xFF0088FF)
+        Color(0xFFFF4444),
+        Color(0xFFFF8800),
+        Color(0xFFFFFF00),
+        Color(0xFF0088FF)
     )
 
-    // ── Save & Sync trigger — uses viewModelScope so navigation
-    // does NOT cancel the coroutine (fixes "scope left composition" error)
     LaunchedEffect(isSyncing) {
         if (!isSyncing) return@LaunchedEffect
+
         gazeViewModel.saveAndSync(
-            context        = context,
-            sessionId      = sessionId,
-            adMaterialId   = adMaterialId,
-            durationInt    = durationInt,
+            context = context,
+            sessionId = sessionId,
+            adMaterialId = adMaterialId,
+            durationInt = durationInt,
             gazeSampleSize = gazeSamples.size,
-            topZone        = topZone,
-            aoiStats       = aoiStats,
-            heatmapBitmap  = heatmapBitmap,
+            topZone = topZone,
+            aoiStats = aoiStats,
+            heatmapBitmap = heatmapBitmap,
             onSuccess = {
                 isSyncing = false
-                isSynced  = true
-                // Small delay so user sees the "✓ Saved & Synced" state
-                // then navigate — viewModelScope keeps running after navigate
+                isSynced = true
             },
             onError = { msg ->
                 syncError = "Sync failed: $msg"
@@ -144,7 +147,6 @@ fun HeatmapResultScreen(
         )
     }
 
-    // Navigate after sync completes
     LaunchedEffect(isSynced) {
         if (isSynced) {
             kotlinx.coroutines.delay(1000)
@@ -171,6 +173,7 @@ fun HeatmapResultScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+
                 if (heatmapBitmap != null) {
                     Image(
                         bitmap = heatmapBitmap!!.asImageBitmap(),
@@ -180,6 +183,7 @@ fun HeatmapResultScreen(
                         alpha = 0.75f
                     )
                 }
+
                 Text(
                     "Tap to close",
                     color = Color.White.copy(alpha = 0.6f),
@@ -203,18 +207,29 @@ fun HeatmapResultScreen(
             Spacer(modifier = Modifier.height(40.dp))
 
             Text("Step 5 of 5", color = Color(0xFF8B949E), fontSize = 13.sp)
+
             Spacer(modifier = Modifier.height(8.dp))
+
             Text(
-                "Attention Map", color = Color.White,
-                fontSize = 26.sp, fontWeight = FontWeight.Bold
+                "Attention Map",
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold
             )
+
             Spacer(modifier = Modifier.height(4.dp))
+
             Text(
-                if (gazeSamples.isEmpty()) "No gaze data recorded"
-                else "${gazeSamples.size} gaze points recorded",
-                color = Color(0xFF8B949E), fontSize = 14.sp,
+                if (gazeSamples.isEmpty()) {
+                    "No gaze data recorded"
+                } else {
+                    "${gazeSamples.size} gaze points recorded"
+                },
+                color = Color(0xFF8B949E),
+                fontSize = 14.sp,
                 textAlign = TextAlign.Center
             )
+
             Spacer(modifier = Modifier.height(24.dp))
 
             Box(
@@ -228,8 +243,9 @@ fun HeatmapResultScreen(
                         boxH = coordinates.size.height
                     }
                     .clickable {
-                        if (heatmapBitmap != null || adDownloadUrl != null)
+                        if (heatmapBitmap != null || adDownloadUrl != null) {
                             showFullScreen = true
+                        }
                     }
             ) {
                 if (adDownloadUrl != null) {
@@ -240,10 +256,10 @@ fun HeatmapResultScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { coords ->
-                                val pos  = coords.positionInParent()
-                                adLeft   = pos.x.toInt()
-                                adTop    = pos.y.toInt()
-                                adRight  = (pos.x + coords.size.width).toInt()
+                                val pos = coords.positionInParent()
+                                adLeft = pos.x.toInt()
+                                adTop = pos.y.toInt()
+                                adRight = (pos.x + coords.size.width).toInt()
                                 adBottom = (pos.y + coords.size.height).toInt()
                             }
                     )
@@ -257,7 +273,8 @@ fun HeatmapResultScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 "Complete an ad viewing session first",
-                                color = Color(0xFF30363D), fontSize = 12.sp
+                                color = Color(0xFF30363D),
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -269,7 +286,7 @@ fun HeatmapResultScreen(
                         contentDescription = "Attention heatmap",
                         modifier = Modifier
                             .size(
-                                width  = with(density) { adW.toDp() },
+                                width = with(density) { adW.toDp() },
                                 height = with(density) { adH.toDp() }
                             )
                             .offset(
@@ -299,6 +316,7 @@ fun HeatmapResultScreen(
                         Text("⤢ Tap to expand", color = Color.White, fontSize = 10.sp)
                     }
                 }
+
                 if (heatmapBitmap != null) {
                     Box(
                         modifier = Modifier
@@ -324,6 +342,7 @@ fun HeatmapResultScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Low", color = Color(0xFF8B949E), fontSize = 11.sp)
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -332,14 +351,17 @@ fun HeatmapResultScreen(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0xFF0088FF), Color(0xFF00FFFF),
-                                    Color(0xFFFFFF00), Color(0xFFFF8800),
+                                    Color(0xFF0088FF),
+                                    Color(0xFF00FFFF),
+                                    Color(0xFFFFFF00),
+                                    Color(0xFFFF8800),
                                     Color(0xFFFF0000)
                                 )
                             ),
                             RoundedCornerShape(4.dp)
                         )
                 )
+
                 Text("High", color = Color(0xFFFF4444), fontSize = 11.sp)
             }
 
@@ -354,11 +376,13 @@ fun HeatmapResultScreen(
                     value = durationSecs,
                     modifier = Modifier.weight(1f)
                 )
+
                 StatCard(
                     label = "Top zone",
                     value = topZone,
                     modifier = Modifier.weight(1f)
                 )
+
                 StatCard(
                     label = "Gaze points",
                     value = "${gazeSamples.size}",
@@ -375,6 +399,7 @@ fun HeatmapResultScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth()
             )
+
             Spacer(modifier = Modifier.height(12.dp))
 
             if (aoiStats.isEmpty()) {
@@ -382,10 +407,11 @@ fun HeatmapResultScreen(
             } else {
                 aoiStats.forEachIndexed { index, aoi ->
                     AoiCard(
-                        label   = aoi.label,
+                        label = aoi.label,
                         percent = aoi.percent,
-                        color   = aoiColors.getOrElse(index) { Color(0xFF58A6FF) }
+                        color = aoiColors.getOrElse(index) { Color(0xFF58A6FF) }
                     )
+
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }
@@ -416,6 +442,7 @@ fun HeatmapResultScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
+
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
@@ -432,9 +459,9 @@ fun HeatmapResultScreen(
             ) {
                 Text(
                     text = when {
-                        isSynced  -> "✓ Saved & Synced"
+                        isSynced -> "✓ Saved & Synced"
                         isSyncing -> "Saving..."
-                        else      -> "Save & Sync to Dashboard"
+                        else -> "Save & Sync to Dashboard"
                     },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -444,6 +471,7 @@ fun HeatmapResultScreen(
 
             if (isSyncing && !isSynced) {
                 Spacer(modifier = Modifier.height(8.dp))
+
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     color = Color(0xFF1F6FEB),
@@ -464,7 +492,9 @@ fun HeatmapResultScreen(
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color(0xFF8B949E)
                     )
-                ) { Text("Dashboard", fontSize = 14.sp) }
+                ) {
+                    Text("Dashboard", fontSize = 14.sp)
+                }
 
                 OutlinedButton(
                     onClick = onNewSession,
@@ -473,7 +503,9 @@ fun HeatmapResultScreen(
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color(0xFF58A6FF)
                     )
-                ) { Text("New Session", fontSize = 14.sp) }
+                ) {
+                    Text("New Session", fontSize = 14.sp)
+                }
             }
 
             Spacer(modifier = Modifier.height(40.dp))
@@ -497,9 +529,12 @@ fun AoiCard(label: String, percent: Int, color: Color) {
                     .size(10.dp)
                     .background(color, RoundedCornerShape(2.dp))
             )
+
             Spacer(modifier = Modifier.width(10.dp))
+
             Text(label, color = Color.White, fontSize = 14.sp)
         }
+
         Text(
             "$percent%",
             color = color,
@@ -523,7 +558,9 @@ fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
+
         Spacer(modifier = Modifier.height(4.dp))
+
         Text(
             label,
             color = Color(0xFF8B949E),
