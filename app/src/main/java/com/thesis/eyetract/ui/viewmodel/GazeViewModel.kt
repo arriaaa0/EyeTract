@@ -85,7 +85,7 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
 
         if (coords == null) {
             _faceDetected.value = false
-            _gazePoint.value    = null
+            _gazePoint.value = null
             gazePredictor.resetSmoothing()
             return
         }
@@ -102,8 +102,10 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
             _gazePoint.value = gaze
             gaze?.let {
                 logCounter++
+
                 if (logCounter % 15 == 0) {
-                    Log.d("EyeTract",
+                    Log.d(
+                        "EyeTract",
                         "raw=(%.3f, %.3f) face=(%.3f, %.3f) forehead=%.3f predicted=(%.0f, %.0f)".format(
                             coords.gazeX, coords.gazeY,
                             coords.faceCenterX, coords.faceCenterY,
@@ -112,9 +114,17 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
                         )
                     )
                 }
+
                 // Only add to buffer when AdViewingScreen has enabled recording
                 if (gazeRecordingActive) {
                     gazeBuffer.add(it.x, it.y)
+
+                    if (logCounter % 15 == 0) {
+                        Log.d(
+                            "EyeTract_Gaze",
+                            "gaze=(${it.x.toInt()}, ${it.y.toInt()}) buffered=true total=${gazeBuffer.size()}"
+                        )
+                    }
                 }
             }
         }
