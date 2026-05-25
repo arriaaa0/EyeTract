@@ -18,40 +18,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.ktx.Firebase
 import com.thesis.eyetract.BuildConfig
 import com.thesis.eyetract.data.DatabaseHelper
-import com.thesis.eyetract.ui.viewmodel.GazeViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onNewSessionClick: () -> Unit,
     onSessionClick: (sessionId: String) -> Unit,
-    onLogout: () -> Unit,
-    gazeViewModel: GazeViewModel = viewModel()
+    onLogout: () -> Unit
 ) {
-    val context = LocalContext.current
-    val auth = remember { Firebase.auth }
+    val context    = LocalContext.current
+    val auth       = remember { Firebase.auth }
     val adminEmail = auth.currentUser?.email ?: "Admin"
 
-    var showLogoutDialog by remember { mutableStateOf(false) }
-    var sessionToDelete by remember { mutableStateOf<String?>(null) }
-    var sessions by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
-    var syncMessage by remember { mutableStateOf<String?>(null) }
-    var isRetryingSync by remember { mutableStateOf(false) }
+    var showLogoutDialog    by remember { mutableStateOf(false) }
+    var sessionToDelete     by remember { mutableStateOf<String?>(null) }
+    var sessions            by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
 
-    fun refreshSessions() {
+    // Load sessions from SQLCipher
+    LaunchedEffect(Unit) {
         val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
         sessions = db.getAllSessions()
     }
 
-    LaunchedEffect(Unit) {
-        refreshSessions()
-    }
-
+    // Logout confirmation dialog
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
@@ -73,9 +66,7 @@ fun HomeScreen(
                         onLogout()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDA3633))
-                ) {
-                    Text("Sign Out", color = Color.White)
-                }
+                ) { Text("Sign Out", color = Color.White) }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
@@ -85,6 +76,7 @@ fun HomeScreen(
         )
     }
 
+    // Delete confirmation dialog
     if (sessionToDelete != null) {
         AlertDialog(
             onDismissRequest = { sessionToDelete = null },
@@ -103,17 +95,14 @@ fun HomeScreen(
                     onClick = {
                         val idToDelete = sessionToDelete
                         sessionToDelete = null
-
                         if (idToDelete != null) {
                             val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
                             db.deleteSession(idToDelete)
-                            refreshSessions()
+                            sessions = db.getAllSessions()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDA3633))
-                ) {
-                    Text("Delete", color = Color.White)
-                }
+                ) { Text("Delete", color = Color.White) }
             },
             dismissButton = {
                 TextButton(onClick = { sessionToDelete = null }) {
@@ -135,7 +124,6 @@ fun HomeScreen(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
-
                         Text(
                             adminEmail,
                             color = Color(0xFF8B949E),
@@ -183,47 +171,12 @@ fun HomeScreen(
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
-
             Spacer(modifier = Modifier.height(4.dp))
-
             Text(
                 "ADT Market Research Services",
                 color = Color(0xFF8B949E),
                 fontSize = 13.sp
             )
-
-            if (syncMessage != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF161B22), RoundedCornerShape(8.dp))
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        syncMessage ?: "",
-                        color = if (syncMessage?.contains("successfully", ignoreCase = true) == true) {
-                            Color(0xFF3FB950)
-                        } else {
-                            Color(0xFFF0883E)
-                        },
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            if (isRetryingSync) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFF1F6FEB),
-                    trackColor = Color(0xFF161B22)
-                )
-            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -245,7 +198,6 @@ fun HomeScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium
                         )
-
                         Text(
                             "Tap '+ New' to start a session",
                             color = Color(0xFF8B949E),
@@ -268,40 +220,6 @@ fun HomeScreen(
                             },
                             onDeleteRequest = {
                                 sessionToDelete = session["session_id"]
-                            },
-                            onRetrySync = {
-                                val sessionId = session["session_id"]
-
-                                if (sessionId.isNullOrBlank()) {
-                                    syncMessage = "Missing session ID."
-                                    return@SessionRow
-                                }
-
-                                val db = DatabaseHelper.getInstance(context, BuildConfig.DB_PASSWORD)
-                                val heatmapOutput = db.getHeatmapOutput(sessionId)
-
-                                if (heatmapOutput == null) {
-                                    syncMessage = "No heatmap output found for retry."
-                                    return@SessionRow
-                                }
-
-                                isRetryingSync = true
-                                syncMessage = "Retrying sync..."
-
-                                gazeViewModel.retrySyncSession(
-                                    context = context,
-                                    session = session,
-                                    heatmapOutput = heatmapOutput,
-                                    onSuccess = {
-                                        refreshSessions()
-                                        isRetryingSync = false
-                                        syncMessage = "Session synced successfully."
-                                    },
-                                    onError = { error: String ->
-                                        isRetryingSync = false
-                                        syncMessage = "Retry failed: $error"
-                                    }
-                                )
                             }
                         )
                     }
@@ -317,13 +235,12 @@ fun HomeScreen(
 fun SessionRow(
     session: Map<String, String>,
     onClick: () -> Unit,
-    onDeleteRequest: () -> Unit,
-    onRetrySync: () -> Unit
+    onDeleteRequest: () -> Unit
 ) {
     val participantCode = session["participant_code"]?.ifBlank { "—" } ?: "—"
-    val adMaterialId = session["ad_material_id"]?.ifBlank { "—" } ?: "—"
-    val dateConducted = session["date_conducted"]?.ifBlank { "—" } ?: "—"
-    val synced = session["synced"] == "1"
+    val adMaterialId    = session["ad_material_id"]?.ifBlank { "—" } ?: "—"
+    val dateConducted   = session["date_conducted"]?.ifBlank { "—" } ?: "—"
+    val synced          = session["synced"] == "1"
 
     var showMenu by remember { mutableStateOf(false) }
 
@@ -336,6 +253,7 @@ fun SessionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        // Session info
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = participantCode,
@@ -343,17 +261,13 @@ fun SessionRow(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
-
             Spacer(modifier = Modifier.height(2.dp))
-
             Text(
                 text = adMaterialId,
                 color = Color(0xFF8B949E),
                 fontSize = 12.sp
             )
-
             Spacer(modifier = Modifier.height(2.dp))
-
             Text(
                 text = dateConducted,
                 color = Color(0xFF8B949E),
@@ -361,6 +275,7 @@ fun SessionRow(
             )
         }
 
+        // Sync badge
         Box(
             modifier = Modifier
                 .background(
@@ -379,6 +294,7 @@ fun SessionRow(
 
         Spacer(modifier = Modifier.width(4.dp))
 
+        // Three-dot menu
         Box {
             IconButton(
                 onClick = { showMenu = true },
@@ -397,22 +313,6 @@ fun SessionRow(
                 onDismissRequest = { showMenu = false },
                 containerColor = Color(0xFF21262D)
             ) {
-                if (!synced) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                "Retry Sync",
-                                color = Color(0xFF58A6FF),
-                                fontSize = 14.sp
-                            )
-                        },
-                        onClick = {
-                            showMenu = false
-                            onRetrySync()
-                        }
-                    )
-                }
-
                 DropdownMenuItem(
                     text = {
                         Text(
