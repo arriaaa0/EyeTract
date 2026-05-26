@@ -22,7 +22,7 @@ export default function Layout({ children }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const { userRole } = useAuth();
+  const { userRole, userName } = useAuth();
   const { theme, logo } = useTheme();
 
   const handleLogout = async () => {
@@ -60,6 +60,28 @@ export default function Layout({ children }) {
           <span className="text-lg font-bold tracking-wide">EyeTract</span>
         )}
       </div>
+
+      {/* User profile */}
+      {!collapsed && (
+        <div className="px-4 py-3 border-b border-white/10">
+          <div className="flex items-center gap-2">
+            <div
+              className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0"
+              style={{ backgroundColor: theme.active }}
+            >
+              {userName ? userName.charAt(0).toUpperCase() : "?"}
+            </div>
+            <div className="overflow-hidden">
+              <p className="text-sm font-medium text-white truncate leading-tight">
+                {userName || "User"}
+              </p>
+              <p className="text-xs text-white/50 truncate leading-tight">
+                {userRole || "Regular User"}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Nav links */}
       <nav className="flex-1 py-4 space-y-1 px-2">
@@ -191,7 +213,7 @@ export default function Layout({ children }) {
                 className="flex-1 py-2 border border-[#E0E4E8] text-[#2A2B30] rounded-lg text-sm font-medium hover:bg-[#F4F6F8] transition-colors"
               >
                 Cancel
-              </button>
+            </button>
             </div>
           </div>
         </div>
@@ -202,4 +224,3 @@ export default function Layout({ children }) {
     </div>
   );
 }
-    

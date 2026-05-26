@@ -266,7 +266,12 @@ export default function SessionDetail() {
 
                   {viewMode === VIEW_HEATMAP && (
                     heatmapUrl ? (
-                      <img src={heatmapUrl} alt="Heatmap" className="w-full h-full object-contain" />
+                      <img
+                        src={heatmapUrl}
+                        alt="Heatmap"
+                        className="w-full h-full object-contain"
+                        style={{ objectPosition: "center top" }}
+                      />
                     ) : (
                       <div
                         className="absolute inset-0 flex flex-col items-center justify-center"
@@ -296,11 +301,11 @@ export default function SessionDetail() {
                         style={{ opacity: 0.42, pointerEvents: "none" }}
                       />
                       {heatmapUrl ? (
-                        <img
+                       <img
                           src={heatmapUrl}
                           alt="Heatmap overlay"
                           className="absolute inset-0 w-full h-full object-contain heatmap-overlay-img"
-                          style={{ opacity: 0.7, mixBlendMode: "screen" }}
+                          style={{ opacity: 0.7, mixBlendMode: "screen", objectPosition: "center top" }}
                         />
                       ) : (
                         <div
