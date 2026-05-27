@@ -98,15 +98,17 @@ exports.generateInsights = onRequest((req, res) => {
     - Use neutral academic language: "X% of gaze points were recorded in [zone]"
     - If a zone has 0%, state it plainly: "[zone] recorded 0% attention across sessions"
 
-    SCORING RULES (derive score mathematically):
+    SCORING RULES (derive score mathematically, show your work in summary):
     - Start at 5 (baseline)
-    - If top zone has >50% attention: +1 (clear focal point exists)
-    - If any zone has 0%: -1 per zone (attention gaps)
-    - If attention is spread across 3+ zones above 10% each: +1 (broad coverage)
-    - If total gaze points < 100: -1 (low data reliability)
+    - Top zone > 60%: +2 (very strong focal point)
+    - Top zone 40–60%: +1 (clear focal point)
+    - Top zone < 20%: -1 (no clear focal point)
+    - 3 or more zones above 15% each: +1 (healthy distribution)
+    - Any zone at 0%: -1 per zone (attention gap)
+    - Total gaze points > 500: +1 (high data reliability)
+    - Total gaze points < 100: -2 (low data reliability)
     - Final score must be between 2–9, never 1 or 10
-
-    OUTPUT: Return only a valid JSON object, no markdown, no explanation.
+    - You MUST incorporate the score reasoning naturally into the summary paragraph, not as a separate formula
 
     ${isComparison ? `
     {
