@@ -9,6 +9,23 @@ import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
 import { HeatmapLegend } from "../components/HeatmapLegend";
 
+  const getGroupFromCode = (code) => {
+  if (!code) return "Unknown";
+
+  const prefix = code.toUpperCase();
+
+  if (prefix.startsWith("IT")) return "IT Students";
+  if (prefix.startsWith("MKT")) return "Marketing Students";
+  if (prefix.startsWith("ADT")) return "Marketing Professionals";
+
+  return code.split("-")[0] || "Unknown";
+};
+
+const resolveParticipantGroup = (session) => {
+  return session.participantGroup && session.participantGroup !== "Unknown"
+    ? session.participantGroup
+    : getGroupFromCode(session.participantCode);
+};
 
 export default function Comparison() {
   const navigate = useNavigate();
@@ -19,38 +36,22 @@ export default function Comparison() {
   const [filterGroup, setFilterGroup] = useState("All");
   const [fetchLoading, setFetchLoading] = useState(true);
   const [error, setError] = useState("");
-
-  // Aggregated AI Insights state
+  const [overlayOpacity, setOverlayOpacity] = useState(60); // opacity slider
+  const [selectionWarning, setSelectionWarning] = useState(""); 
+    
+// Aggregated AI Insights state
   const [insights, setInsights] = useState(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
 
-  const getGroupFromCode = (code) => {
-    if (!code) return "Unknown";
-
-    const prefix = code.toUpperCase();
-
-    if (prefix.startsWith("IT")) return "IT Students";
-    if (prefix.startsWith("MKT")) return "Marketing Students";
-    if (prefix.startsWith("ADT")) return "Marketing Professionals";
-
-    return code.split("-")[0] || "Unknown";
-  };
-
-  const resolveParticipantGroup = (session) => {
-    return session.participantGroup && session.participantGroup !== "Unknown"
-      ? session.participantGroup
-      : getGroupFromCode(session.participantCode);
-  };
-  
   useEffect(() => {
     const fetchSessions = async () => {
       try {
         const q = query(collection(db, "sessions"), orderBy("dateConducted", "desc"));
         const snapshot = await getDocs(q);
+
         const data = snapshot.docs.map((doc) => {
           const d = doc.data();
-
           const resolvedGroup = resolveParticipantGroup(d);
 
           return {
@@ -87,10 +88,9 @@ export default function Comparison() {
         setFetchLoading(false);
       }
     };
+
     fetchSessions();
   }, []);
-
-  // here is where i removed it
 
   const advertisements = ["All", ...new Set(sessions.map((s) => s.adMaterialId).filter(Boolean))];
   const groups = [
@@ -133,7 +133,6 @@ export default function Comparison() {
       return {
         zone,
         avgAttention,
-        avgDwell: "N/A",
         sessionsIncluded: selectedSessions.length,
       };
     });
@@ -147,9 +146,17 @@ export default function Comparison() {
         )
       : null;
 
-  const handleSelect = (e) => {
-    setSelectedIds(Array.from(e.target.selectedOptions, (o) => o.value));
-  };
+  const MAX_SESSIONS = 4;
+
+    const handleSelect = (e) => {
+      const values = Array.from(e.target.selectedOptions, (o) => o.value);
+      if (values.length > MAX_SESSIONS) {
+        setSelectionWarning(`You can only select up to ${MAX_SESSIONS} sessions at a time.`);
+        return;
+      }
+      setSelectionWarning("");
+      setSelectedIds(values);
+    };
 
   // Reset insights when selection changes
   useEffect(() => {
@@ -261,6 +268,14 @@ export default function Comparison() {
               ))}
             </select>
             <p className="text-xs text-[#6B7280] mt-1">Hold Ctrl to select multiple</p>
+            <p className="text-xs mt-1" style={{ color: selectedIds.length === 4 ? "#B45309" : "#6B7280" }}>
+              {selectedIds.length}/4 selected (max 4 sessions)
+            </p>
+            {selectionWarning && (          
+              <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-700">
+                ⚠ {selectionWarning}
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium text-[#2A2B30] mb-2">
@@ -329,31 +344,39 @@ export default function Comparison() {
             Select at least one session from the list above to view the attention map.
           </div>
         ) : viewMode === "side-by-side" ? (
-          <div className="grid grid-cols-2 gap-6">
-            {selectedSessions.slice(0, 2).map((session) => (
-              <div key={session.id}>
-                <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] mb-2">
+          <div className={`grid gap-4 justify-items-center mx-auto w-full ${
+            selectedSessions.length === 1 ? "grid-cols-1 max-w-xs" :
+            selectedSessions.length === 2 ? "grid-cols-2 max-w-lg" :
+            selectedSessions.length === 3 ? "grid-cols-3 max-w-2xl" :
+            "grid-cols-2 lg:grid-cols-4"
+          }`}>
+              {selectedSessions.slice(0, 4).map((session) => (
+              <div key={session.id} className="flex flex-col items-center"> 
+                <div
+                  className="relative bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center"
+                  style={{
+                    aspectRatio: "9/16",
+                    maxHeight: "520px",
+                    maxWidth: "292px",
+                    width: "100%",
+                  }}
+                >
                   {session.heatmapUrl ? (
                     <img
                       src={session.heatmapUrl}
                       alt="Heatmap"
-                      className="w-full h-full object-contain"
+                      className="absolute inset-0 w-full h-full object-contain"
+                      style={{ objectPosition: "center top" }}
                     />
                   ) : (
-                    <div
-                      className="absolute inset-0 flex items-end justify-center pb-3"
-                      style={{
-                        background:
-                          "radial-gradient(ellipse at center, rgba(239,68,68,0.7) 0%, rgba(251,191,36,0.5) 25%, rgba(34,197,94,0.3) 50%, rgba(59,130,246,0.2) 75%, transparent 100%)",
-                      }}
-                    >
-                      <p className="text-xs text-white bg-black/30 px-3 py-1 rounded-full">
-                        Heatmap not yet available
-                      </p>
+                    <div className="text-center p-4 text-xs text-[#6B7280]">
+                      Heatmap not available
                     </div>
                   )}
                 </div>
-                <p className="text-center text-sm text-[#6B7280]">
+
+                {/* label stays outside frame */}
+                <p className="text-center text-sm text-[#6B7280] mt-2">
                   <span className="font-mono">{session.participantCode}</span> •{" "}
                   {session.dateConducted}
                 </p>
@@ -361,25 +384,67 @@ export default function Comparison() {
             ))}
           </div>
         ) : (
-          <div className="max-w-2xl mx-auto">
-            <div className="relative aspect-video bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] mb-2">
-              {selectedSessions[0]?.heatmapUrl ? (
-                <img
-                  src={selectedSessions[0].heatmapUrl}
-                  alt="Heatmap overlay"
-                  className="w-full h-full object-contain"
-                />
+          <div className="flex flex-col items-center w-full"> 
+            <div
+              className="relative bg-[#F4F6F8] rounded-lg overflow-hidden border border-[#E0E4E8] flex items-center justify-center"
+              style={{
+                aspectRatio: "9/16",
+                maxHeight: "520px",
+                maxWidth: "292px",
+                width: "100%",
+              }}
+            >
+              {selectedSessions.some(s => s.heatmapUrl) ? (
+                <div className="relative" style={{ maxHeight: "500px", overflow: "hidden" }}>
+                  {/* First heatmap as base to define container height */}
+                  <img
+                    src={selectedSessions.find(s => s.heatmapUrl)?.heatmapUrl}
+                    alt="Base heatmap"
+                    className="w-full object-contain opacity-0 pointer-events-none"
+                    style={{ maxHeight: "500px" }}
+                  />
+                  {/* All heatmaps overlaid absolutely */}
+                  {selectedSessions.slice(0, 4).map((session, index) => (
+                    session.heatmapUrl && (
+                      <img
+                        key={session.id}
+                        src={session.heatmapUrl}
+                        alt={`Heatmap ${index + 1}`}
+                        className="absolute inset-0 w-full h-full object-contain"
+                        style={{
+                          opacity: overlayOpacity / 100,
+                          mixBlendMode: "normal",
+                        }}
+                      />
+                    )
+                  ))}
+                </div>
               ) : (
                 <div
-                  className="absolute inset-0"
+                  className="h-64"
                   style={{
-                    background:
-                      "radial-gradient(ellipse at center, rgba(239,68,68,0.8) 0%, rgba(251,191,36,0.6) 25%, rgba(34,197,94,0.4) 50%, rgba(59,130,246,0.3) 75%, transparent 100%)",
+                    background: "radial-gradient(ellipse at center, rgba(239,68,68,0.8) 0%, rgba(251,191,36,0.6) 25%, rgba(34,197,94,0.4) 50%, rgba(59,130,246,0.3) 75%, transparent 100%)",
                   }}
                 />
               )}
             </div>
-            <p className="text-center text-sm text-[#6B7280]">
+
+            {selectedSessions.some(s => s.heatmapUrl) && (
+              <div className="mt-3 flex items-center gap-3">
+                <span className="text-xs text-[#6B7280] whitespace-nowrap">Heatmap opacity</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={overlayOpacity}
+                  className="flex-1 accent-[#2E9E8F]"
+                  onChange={(e) => setOverlayOpacity(Number(e.target.value))}
+                />
+                <span className="text-xs text-[#6B7280] whitespace-nowrap">{overlayOpacity}%</span>
+              </div>
+            )}
+
+            <p className="text-center text-sm text-[#6B7280] mt-3">
               Combined overlay of {selectedSessions.length} sessions
             </p>
           </div>
@@ -416,7 +481,7 @@ export default function Comparison() {
             <table className="w-full">
               <thead className="bg-[#F4F6F8] border-b border-[#E0E4E8]">
                 <tr>
-                  {["Zone", "Avg. Attention %", "Avg. Dwell Time (sec)", "Sessions Included"].map(
+                  {["Zone", "Avg. Attention %", "Sessions Included"].map(
                     (h) => (
                       <th
                         key={h}
@@ -434,9 +499,6 @@ export default function Comparison() {
                     <td className="px-4 py-3 text-sm text-[#2A2B30]">{metric.zone}</td>
                     <td className="px-4 py-3 text-sm font-medium text-[#2A2B30]">
                       {metric.avgAttention}%
-                    </td>
-                    <td className="px-4 py-3 text-sm font-mono text-[#2A2B30]">
-                      {metric.avgDwell}s
                     </td>
                     <td className="px-4 py-3 text-sm text-[#6B7280]">
                       {metric.sessionsIncluded}

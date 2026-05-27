@@ -379,7 +379,6 @@ export default function SessionDetail() {
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Zone</th>
                       <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Attention %</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-[#6B7280] uppercase">Total Gaze Points</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E0E4E8]">
@@ -397,12 +396,34 @@ export default function SessionDetail() {
                             <span className="font-medium">{metric.attentionPercent}%</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-sm text-[#2A2B30] font-mono">
-                          {idx === 0 ? session.totalGazePoints || "N/A" : "—"}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
+
+                  {/* Divider */}
+                  <tr>
+                    <td colSpan={2} className="px-4 py-2">
+                      <div className="border-t border-dashed border-[#E0E4E8]" />
+                    </td>
+                  </tr>
+
+                  {/* Section label */}
+                  <tr>
+                    <td colSpan={2} className="px-4 py-2 text-xs font-semibold text-[#6B7280] uppercase tracking-wide">
+                      Total Gaze Points
+                    </td>
+                  </tr>
+
+                  {/* Final total row */}
+                  <tr className="bg-[#F9FAFB] border-t border-[#E0E4E8]">
+                    <td className="px-4 py-3 text-sm font-semibold text-[#2A2B30]">
+                      TOTAL
+                    </td>
+
+                    <td className="px-4 py-3 text-sm font-bold text-[#2E9E8F]">
+                      {session.totalGazePoints || "N/A"}
+                    </td>
+                  </tr>
                 </table>
               </div>
             ) : (
