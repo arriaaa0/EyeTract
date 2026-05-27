@@ -1,44 +1,137 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft, FileImage, FileSpreadsheet, FileText, CheckCircle } from "lucide-react";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import {
+  ArrowLeft,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  CheckCircle,
+} from "lucide-react";
+
+import {
+  collection,
+  getDocs,
+  query,
+  orderBy,
+} from "firebase/firestore";
+
 import { ref, getDownloadURL } from "firebase/storage";
-import { db } from "../firebase";
-import { storage } from "../firebase";
+
+import { db, storage } from "../firebase";
+
 import jsPDF from "jspdf";
+
 import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
+
+
+// ─────────────────────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────────────────────
+
+// Same group resolution logic used in SessionList and SessionDetail
+const getGroupFromCode = (code) => {
+  if (!code) return "Unknown";
+
+  const prefix = code.toUpperCase();
+
+  if (prefix.startsWith("IT")) return "IT Students";
+  if (prefix.startsWith("MKT")) return "Marketing Students";
+  if (prefix.startsWith("ADT")) return "Marketing Professionals";
+
+  return code.split("-")[0] || "Unknown";
+};
+
+const resolveGroup = (session) => {
+  if (
+    session?.participantGroup &&
+    session.participantGroup !== "Unknown"
+  ) {
+    return session.participantGroup;
+  }
+
+  return getGroupFromCode(session?.participantCode);
+};
+
+const formatDuration = (seconds) => {
+  if (!seconds) return "N/A";
+
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+
+  return `${m}m ${s}s`;
+};
+
+const formatDate = (dateStr) => {
+  if (!dateStr) return "N/A";
+
+  return String(dateStr).trim();
+};
+
+
+// ─────────────────────────────────────────────────────────────
+// COMPONENT
+// ─────────────────────────────────────────────────────────────
 
 export default function Export() {
   const navigate = useNavigate();
   const location = useLocation();
+
   const [format, setFormat] = useState(null);
   const [scope, setScope] = useState(null);
   const [selectedSession, setSelectedSession] = useState("");
+
   const [exported, setExported] = useState(false);
   const [loading, setLoading] = useState(false);
+
   const [sessions, setSessions] = useState([]);
   const [fetchLoading, setFetchLoading] = useState(true);
+
   const [error, setError] = useState("");
-  const [lastDownloadedBlob, setLastDownloadedBlob] = useState(null);
-  const [lastExportedUrl, setLastExportedUrl] = useState(null);
+
+  const [lastDownloadedBlob, setLastDownloadedBlob] =
+    useState(null);
+
+  const [lastExportedUrl, setLastExportedUrl] =
+    useState(null);
+
+  // ───────────────────────────────────────────────────────────
+  // FETCH SESSIONS
+  // ───────────────────────────────────────────────────────────
 
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const q = query(collection(db, "sessions"), orderBy("dateConducted", "desc"));
+        const q = query(
+          collection(db, "sessions"),
+          orderBy("dateConducted", "desc")
+        );
+
         const snapshot = await getDocs(q);
-        const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+
+        const data = snapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
+
         setSessions(data);
       } catch (err) {
         console.error("Failed to fetch sessions:", err);
-        setError("Failed to load sessions. Please refresh and try again.");
+
+        setError(
+          "Failed to load sessions. Please refresh and try again."
+        );
       } finally {
         setFetchLoading(false);
       }
     };
+
     fetchSessions();
   }, []);
+
+  // ───────────────────────────────────────────────────────────
+  // AUTO SELECT SESSION
+  // ───────────────────────────────────────────────────────────
 
   useEffect(() => {
     if (location.state?.sessionId) {
@@ -48,123 +141,264 @@ export default function Export() {
     }
   }, [location.state]);
 
-  const canExport = format && scope && (scope === "aggregated" || selectedSession);
+  // ───────────────────────────────────────────────────────────
+  // HELPERS
+  // ───────────────────────────────────────────────────────────
+
+  const canExport =
+    format &&
+    scope &&
+    (scope === "aggregated" || selectedSession);
 
   const getSessionData = () => {
     if (scope === "single") {
-      return sessions.filter((s) => s.id === selectedSession);
+      return sessions.filter(
+        (s) => s.id === selectedSession
+      );
     }
-    return sessions;
+
+    // Exclude archived sessions
+    return sessions.filter(
+      (s) => s.archivedStatus !== "Archived"
+    );
   };
 
-  const exportCSV = (sessions) => {
-    const rows = [
-      [
-        "Session ID", "Participant Code", "Date Conducted", "Advertisement",
-        "Participant Group", "Duration (seconds)", "Total Gaze Points", "Top Zone",
-        "Zone 1 Label", "Zone 1 %", "Zone 2 Label", "Zone 2 %",
-        "Zone 3 Label", "Zone 3 %", "Zone 4 Label", "Zone 4 %",
-      ],
+  // ───────────────────────────────────────────────────────────
+  // CSV EXPORT
+  // ───────────────────────────────────────────────────────────
+
+  const exportCSV = (sessionData) => {
+    // UTF-8 BOM for Excel compatibility
+    const BOM = "\uFEFF";
+
+    const headers = [
+      "Session ID",
+      "Participant Code",
+      "Participant Group",
+      "Date Conducted",
+      "Advertisement",
+      "Duration",
+      "Total Gaze Points",
+      "Top Zone",
+      "Zone 1 Label",
+      "Zone 1 Attention %",
+      "Zone 2 Label",
+      "Zone 2 Attention %",
+      "Zone 3 Label",
+      "Zone 3 Attention %",
+      "Zone 4 Label",
+      "Zone 4 Attention %",
     ];
 
-    sessions.forEach((s) => {
-      rows.push([
+    const rows = sessionData.map((s) => {
+      const group = resolveGroup(s);
+
+      return [
         s.sessionId || s.id,
-        s.participantCode,
-        s.dateConducted,
-        s.adMaterialId,
-        s.participantGroup || "",
-        s.durationSeconds || "",
+        s.participantCode || "",
+        group,
+        `="${formatDate(s.dateConducted)}"`,
+        s.adMaterialId || "",
+        formatDuration(s.durationSeconds),
         s.totalGazePoints || "",
         s.topZone || "",
-        s.aoiZone1Label || "", s.aoiZone1Percent || "",
-        s.aoiZone2Label || "", s.aoiZone2Percent || "",
-        s.aoiZone3Label || "", s.aoiZone3Percent || "",
-        s.aoiZone4Label || "", s.aoiZone4Percent || "",
-      ]);
+
+        s.aoiZone1Label || "",
+        s.aoiZone1Percent != null ? `${s.aoiZone1Percent}%` : "",
+
+        s.aoiZone2Label || "",
+        s.aoiZone2Percent != null ? `${s.aoiZone2Percent}%` : "",
+
+        s.aoiZone3Label || "",
+        s.aoiZone3Percent != null ? `${s.aoiZone3Percent}%` : "",
+
+        s.aoiZone4Label || "",
+        s.aoiZone4Percent != null ? `${s.aoiZone4Percent}%` : "",
+      ].join(",");
     });
 
-    const csv = rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
+    const csv =
+      BOM + [headers.join(","), ...rows].join("\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+
     setLastDownloadedBlob(blob);
+
     const url = URL.createObjectURL(blob);
+
     const a = document.createElement("a");
+
     a.href = url;
+
     a.download =
       scope === "single"
-        ? `EyeTract_${sessions[0]?.participantCode}_AOI.csv`
+        ? `EyeTract_${sessionData[0]?.participantCode}_AOI.csv`
         : "EyeTract_Aggregated_AOI.csv";
+
     a.click();
+
     URL.revokeObjectURL(url);
   };
 
-  const exportPDF = (sessions) => {
+  // ───────────────────────────────────────────────────────────
+  // PDF EXPORT
+  // ───────────────────────────────────────────────────────────
+
+  const exportPDF = (sessionData) => {
     const pdf = new jsPDF();
+
     const teal = [46, 158, 143];
 
+    // Header
     pdf.setFillColor(...teal);
     pdf.rect(0, 0, 210, 20, "F");
+
     pdf.setTextColor(255, 255, 255);
     pdf.setFontSize(14);
     pdf.setFont("helvetica", "bold");
+
     pdf.text("EyeTract — Session Report", 14, 13);
 
+    // Meta
     pdf.setTextColor(40, 40, 40);
     pdf.setFontSize(10);
     pdf.setFont("helvetica", "normal");
-    pdf.text(`Generated: ${new Date().toLocaleString()}`, 14, 28);
+
     pdf.text(
-      `Scope: ${scope === "single" ? "Single Session" : "Aggregated — All Sessions"}`,
-      14, 35
+      `Generated: ${new Date().toLocaleString("en-PH")}`,
+      14,
+      28
+    );
+
+    pdf.text(
+      `Scope: ${
+        scope === "single"
+          ? "Single Session"
+          : `Aggregated — ${sessionData.length} Sessions`
+      }`,
+      14,
+      35
     );
 
     let y = 45;
 
-    sessions.forEach((s) => {
-      if (y > 250) { pdf.addPage(); y = 20; }
+    sessionData.forEach((s) => {
+      if (y > 250) {
+        pdf.addPage();
+        y = 20;
+      }
 
+      // Session header
       pdf.setFillColor(244, 246, 248);
+
       pdf.rect(14, y, 182, 8, "F");
+
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(10);
-      pdf.text(`${s.participantCode} — ${s.adMaterialId} (${s.dateConducted})`, 16, y + 5.5);
+
+      pdf.text(
+        `${s.participantCode} — ${s.adMaterialId} (${formatDate(
+          s.dateConducted
+        )})`,
+        16,
+        y + 5.5
+      );
+
       y += 12;
 
+      // Metadata
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
+
       pdf.text(
-        `Duration: ${s.durationSeconds ? Math.floor(s.durationSeconds / 60) + "m " + (s.durationSeconds % 60) + "s" : "N/A"} | Group: ${s.participantGroup || "N/A"} | Top Zone: ${s.topZone || "N/A"}`,
-        16, y
+        `Duration: ${formatDuration(
+          s.durationSeconds
+        )} | Group: ${resolveGroup(
+          s
+        )} | Top Zone: ${s.topZone || "N/A"}`,
+        16,
+        y
       );
+
       y += 7;
 
+      // Table header
       pdf.setFont("helvetica", "bold");
       pdf.text("Zone", 16, y);
-      pdf.text("Attention %", 70, y);
-      pdf.text("Gaze Points", 120, y);
+      pdf.text("Attention %", 90, y);
+
       y += 5;
+
       pdf.setDrawColor(224, 228, 232);
+
       pdf.line(14, y, 196, y);
+
       y += 4;
 
+      // AOI rows
       pdf.setFont("helvetica", "normal");
+
       for (let i = 1; i <= 4; i++) {
         const label = s[`aoiZone${i}Label`];
         const percent = s[`aoiZone${i}Percent`];
+
         if (label) {
           pdf.text(label, 16, y);
-          pdf.text(`${percent || 0}%`, 70, y);
-          pdf.text(`${s.totalGazePoints || "N/A"} total pts`, 120, y);
+          pdf.text(`${percent || 0}%`, 90, y);
+
           y += 6;
         }
       }
 
+      // check space BEFORE drawing total section
+      if (y > 260) {
+        pdf.addPage();
+        y = 20;
+      }
+
+      // spacing before section
+      y += 2;
+
+      // separator line (safe now)
+      pdf.setDrawColor(224, 228, 232);
+      pdf.line(14, y, 196, y);
+      y += 6;
+
+      // label
+      pdf.setFont("helvetica", "bold");
+      pdf.setTextColor(40, 40, 40);
+
+      // final safety check (important for long labels or tight pages)
+      if (y > 270) {
+        pdf.addPage();
+        y = 20;
+      }
+
+      pdf.text(
+        `Total Gaze Points Recorded: ${s.totalGazePoints || "N/A"}`,
+        16,
+        y
+      );
+
+      y += 10;
+
+      // Optional insight
       if (s.insight) {
         pdf.setFont("helvetica", "italic");
+
         pdf.setTextColor(107, 114, 128);
-        const insight = pdf.splitTextToSize(s.insight, 175);
+
+        const insight = pdf.splitTextToSize(
+          s.insight,
+          175
+        );
+
         pdf.text(insight, 16, y);
+
         y += insight.length * 5 + 8;
+
         pdf.setTextColor(40, 40, 40);
       }
 
@@ -172,17 +406,24 @@ export default function Export() {
     });
 
     const pdfBlob = pdf.output("blob");
+
     setLastDownloadedBlob(pdfBlob);
+
     pdf.save(
       scope === "single"
-        ? `EyeTract_${sessions[0]?.participantCode}_Report.pdf`
+        ? `EyeTract_${sessionData[0]?.participantCode}_Report.pdf`
         : "EyeTract_Aggregated_Report.pdf"
     );
   };
 
+  // ───────────────────────────────────────────────────────────
+  // HANDLE EXPORT
+  // ───────────────────────────────────────────────────────────
+
   const handleExport = async () => {
     setError("");
     setLoading(true);
+
     const sessionData = getSessionData();
 
     if (sessionData.length === 0) {
@@ -192,17 +433,31 @@ export default function Export() {
     }
 
     try {
-      if (format === "csv") exportCSV(sessionData);
-      if (format === "pdf") exportPDF(sessionData);
+      if (format === "csv") {
+        exportCSV(sessionData);
+      }
+
+      if (format === "pdf") {
+        exportPDF(sessionData);
+      }
+
       if (format === "png") {
         const session = sessionData[0];
+
         if (session?.heatmapPath) {
           try {
-            const url = await getDownloadURL(ref(storage, session.heatmapPath));
+            const url = await getDownloadURL(
+              ref(storage, session.heatmapPath)
+            );
+
             setLastExportedUrl(url);
+
             window.open(url, "_blank");
           } catch (err) {
-            setError("Failed to load heatmap image. Please try again.");
+            setError(
+              "Failed to load heatmap image. Please try again."
+            );
+
             setLoading(false);
             return;
           }
@@ -210,17 +465,28 @@ export default function Export() {
           setError(
             "PNG heatmap export is not yet available for this session. Heatmap images will be available once the mobile app syncs session data to Firebase."
           );
+
           setLoading(false);
           return;
         }
       }
-      setTimeout(() => { setExported(true); setLoading(false); }, 500);
+
+      setTimeout(() => {
+        setExported(true);
+        setLoading(false);
+      }, 500);
     } catch (err) {
       console.error(err);
+
       setError("Export failed. Please try again.");
+
       setLoading(false);
     }
   };
+
+  // ───────────────────────────────────────────────────────────
+  // LOADING
+  // ───────────────────────────────────────────────────────────
 
   if (fetchLoading) {
     return (
@@ -230,6 +496,10 @@ export default function Export() {
     );
   }
 
+  // ───────────────────────────────────────────────────────────
+  // EXPORT COMPLETE
+  // ───────────────────────────────────────────────────────────
+
   if (exported) {
     return (
       <div className="p-6">
@@ -238,41 +508,76 @@ export default function Export() {
             <div className="w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center bg-green-50">
               <CheckCircle className="w-8 h-8 text-green-500" />
             </div>
-            <h2 className="text-2xl font-bold text-[#2A2B30] mb-2">Export Complete!</h2>
-            <p className="text-[#6B7280] mb-6">Your file has been downloaded successfully.</p>
+
+            <h2 className="text-2xl font-bold text-[#2A2B30] mb-2">
+              Export Complete!
+            </h2>
+
+            <p className="text-[#6B7280] mb-6">
+              Your file has been downloaded successfully.
+            </p>
+
             <div className="flex flex-wrap gap-3 justify-center">
-              {format === "pdf" && lastDownloadedBlob && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const url = URL.createObjectURL(lastDownloadedBlob);
-                    const iframe = document.createElement("iframe");
-                    iframe.style.display = "none";
-                    iframe.src = url;
-                    document.body.appendChild(iframe);
-                    iframe.onload = () => {
-                      iframe.contentWindow.print();
-                      setTimeout(() => {
-                        document.body.removeChild(iframe);
-                        URL.revokeObjectURL(url);
-                      }, 1000);
-                    };
-                  }}
-                >
-                  🖨️ Print
-                </Button>
-              )}
-              {format === "png" && lastExportedUrl && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const win = window.open(lastExportedUrl, "_blank");
-                    win.onload = () => win.print();
-                  }}
-                >
-                  🖨️ Print Heatmap
-                </Button>
-              )}
+
+              {format === "pdf" &&
+                lastDownloadedBlob && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const url =
+                        URL.createObjectURL(
+                          lastDownloadedBlob
+                        );
+
+                      const iframe =
+                        document.createElement(
+                          "iframe"
+                        );
+
+                      iframe.style.display = "none";
+
+                      iframe.src = url;
+
+                      document.body.appendChild(
+                        iframe
+                      );
+
+                      iframe.onload = () => {
+                        iframe.contentWindow.print();
+
+                        setTimeout(() => {
+                          document.body.removeChild(
+                            iframe
+                          );
+
+                          URL.revokeObjectURL(url);
+                        }, 1000);
+                      };
+                    }}
+                  >
+                    🖨️ Print
+                  </Button>
+                )}
+
+              {format === "png" &&
+                lastExportedUrl && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const win = window.open(
+                        lastExportedUrl,
+                        "_blank"
+                      );
+
+                      if (win) {
+                        win.onload = () => win.print();
+                      }
+                    }}
+                  >
+                    🖨️ Print Heatmap
+                  </Button>
+                )}
+
               <Button
                 onClick={() => {
                   setExported(false);
@@ -286,7 +591,13 @@ export default function Export() {
               >
                 Export Another
               </Button>
-              <Button variant="outline" onClick={() => navigate("/sessions")}>
+
+              <Button
+                variant="outline"
+                onClick={() =>
+                  navigate("/sessions")
+                }
+              >
                 Back to Sessions
               </Button>
             </div>
@@ -296,17 +607,29 @@ export default function Export() {
     );
   }
 
+  // ───────────────────────────────────────────────────────────
+  // MAIN UI
+  // ───────────────────────────────────────────────────────────
+
   return (
     <div className="p-6">
-      <Button variant="outline" className="mb-4" onClick={() => navigate("/sessions")}>
+      <Button
+        variant="outline"
+        className="mb-4"
+        onClick={() => navigate("/sessions")}
+      >
         <ArrowLeft className="w-4 h-4 mr-2" />
         Back to Sessions
       </Button>
 
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">Export Research Data</h1>
+        <h1 className="text-2xl font-bold text-[#2A2B30] mb-1">
+          Export Research Data
+        </h1>
+
         <p className="text-[#6B7280]">
-          Generate reports and export attention data for ADT Market Research Services
+          Generate reports and export attention
+          data for ADT Market Research Services
         </p>
       </div>
 
