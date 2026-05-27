@@ -86,10 +86,29 @@ export default function SessionDetail() {
 
   const formatDuration = (seconds) => {
     if (!seconds) return "N/A";
+
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
+
     return `${m}m ${s}s`;
   };
+
+  const getGroupFromCode = (code) => {
+    if (!code) return "Unknown";
+
+    const prefix = code.toUpperCase();
+
+    if (prefix.startsWith("IT")) return "IT Students";
+    if (prefix.startsWith("MKT")) return "Marketing Students";
+    if (prefix.startsWith("ADT")) return "Marketing Professionals";
+
+    return code.split("-")[0] || "Unknown";
+  };
+
+  const resolvedGroup =
+    session?.participantGroup && session.participantGroup !== "Unknown"
+      ? session.participantGroup
+      : getGroupFromCode(session?.participantCode);
 
   const generateInsights = async () => {
     if (!session) return;
@@ -516,7 +535,11 @@ export default function SessionDetail() {
                 { label: "Date Conducted", value: session.dateConducted },
                 { label: "Duration", value: formatDuration(session.durationSeconds) },
                 { label: "Advertisement", value: session.adMaterialId },
-                { label: "Participant Group", value: session.participantGroup || "N/A" },
+                { label: "Participant Group", value:
+                    session.participantGroup &&
+                    session.participantGroup !== "Unknown"
+                      ? session.participantGroup
+                      : resolvedGroup || "N/A" },
                 { label: "Total Gaze Points", value: session.totalGazePoints || "N/A" },
               ].map(({ label, value, mono }) => (
                 <div key={label}>
