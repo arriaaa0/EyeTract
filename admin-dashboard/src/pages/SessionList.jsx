@@ -58,13 +58,30 @@ export default function SessionList() {
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const data = snapshot.docs.map((doc) => ({
+        const getGroupFromCode = (code) => {
+  if (!code) return "Unknown";
+  const prefix = code.toUpperCase();
+  if (prefix.startsWith("IT")) return "IT Students";
+  if (prefix.startsWith("MKT")) return "Marketing Students";
+  if (prefix.startsWith("ADT")) return "Marketing Professionals";
+  return code.split("-")[0] || "Unknown";
+};
+
+      const data = snapshot.docs.map((doc) => {
+        const d = doc.data();
+        const resolvedGroup =
+          d.participantGroup && d.participantGroup !== "Unknown"
+            ? d.participantGroup
+            : getGroupFromCode(d.participantCode);
+        return {
           id: doc.id,
-          ...doc.data(),
-          date: doc.data().dateConducted,
-          advertisement: doc.data().adMaterialId,
-          group: doc.data().participantGroup,
-        }));
+          ...d,
+          date: d.dateConducted,
+          advertisement: d.adMaterialId,
+          group: resolvedGroup,
+          participantGroup: resolvedGroup,
+        };
+      });
         setSessions(data);
         setLoading(false);
       },
