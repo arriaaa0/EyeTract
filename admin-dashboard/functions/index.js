@@ -74,57 +74,60 @@ exports.generateInsights = onRequest((req, res) => {
       // =============================
       // PROMPT
       // =============================
-      const prompt = `
-You are an expert eye-tracking and advertising analytics AI.
+      const sessionContext = isComparison
+      ? `This is a MULTI-SESSION COMPARISON across ${aoiMetrics[0]?.sessionsIncluded || "multiple"} participants from group: ${participantGroup || "Unknown"}.`
+      : `This is a SINGLE SESSION analysis for one participant from group: ${participantGroup || "Unknown"}.`;
 
-CRITICAL RULES:
-- DO NOT use subjective marketing language (e.g. "effectively", "strong", "poor", "successful")
-- ONLY describe numeric AOI values
-- ALWAYS base conclusions ONLY on percentages provided
-- DO NOT infer emotional or marketing performance
-- DO NOT use vague qualitative words — every sentence must reference a specific percentage or zone name
+    const prompt = `
+    You are an advertising research analyst working for ADT, an eye-tracking research firm. Your role is to interpret visual attention data from eye-tracking sessions and generate clear, actionable insights that help ADT's clients — advertisers and brand managers — understand how viewers engage with their advertisement materials and how to improve them.
 
-SCORING RULE:
-- Score MUST be derived ONLY from AOI distribution:
-  - High concentration (>60% in one zone) = 2–4
-  - Balanced distribution = 5–7
-  - No clear focus = 3–6
-- NEVER assign extreme scores (1 or 10) unless data is extreme
-- Score must mathematically reflect AOI distribution, not language tone
+    CONTEXT:
+    ${sessionContext}
+    Advertisement ID: ${adMaterialId || "Unknown"}
+    Total Viewing Duration: ${durationSeconds || 0} seconds
+    Total Gaze Points Recorded: ${totalGazePoints || 0}
+    Highest Attention Zone: ${topZone || "N/A"}
 
-MODE:
-${isComparison ? "COMPARISON (MULTI-SESSION ANALYSIS)" : "SESSION DETAIL (SINGLE SESSION ANALYSIS)"}
+    AOI ATTENTION DISTRIBUTION:
+    ${aoiSummary || "No AOI data available"}
 
-INPUT:
+    STRICT WRITING RULES:
+    - Every sentence must cite a specific zone name and/or percentage value
+    - Do not use emotional or marketing language (e.g. "great", "poor", "failed", "successfully")
+    - Do not infer intent, emotion, or campaign success beyond what the numbers show
+    - Use neutral academic language: "X% of gaze points were recorded in [zone]"
+    - If a zone has 0%, state it plainly: "[zone] recorded 0% attention across sessions"
 
-Ad: ${adMaterialId || "Unknown"}
-Group: ${participantGroup || "Unknown"}
+    SCORING RULES (derive score mathematically):
+    - Start at 5 (baseline)
+    - If top zone has >50% attention: +1 (clear focal point exists)
+    - If any zone has 0%: -1 per zone (attention gaps)
+    - If attention is spread across 3+ zones above 10% each: +1 (broad coverage)
+    - If total gaze points < 100: -1 (low data reliability)
+    - Final score must be between 2–9, never 1 or 10
 
-Duration: ${durationSeconds || 0}
-Gaze Points: ${totalGazePoints || 0}
-Top Zone: ${topZone || "N/A"}
+    OUTPUT: Return only a valid JSON object, no markdown, no explanation.
 
-AOI DATA:
-${aoiSummary || "No AOI breakdown available"}
-
-OUTPUT FORMAT RULES:
-- Return JSON only, no markdown, no explanation outside the JSON
-- summary: 2–3 sentences, numeric only, no subjective words
-- strengths: list of observations tied to specific percentages
-- improvements: list of zones with low attention and their exact values
-- recommendations: list of data-driven suggestions referencing zone names
-- score: single integer derived from AOI distribution rules above
-
-OUTPUT JSON ONLY:
-{
-  "summary": "",
-  "mode": "${isComparison ? "comparison" : "single"}",
-  "strengths": [],
-  "improvements": [],
-  "recommendations": [],
-  "score": 1
-}
-`;
+    ${isComparison ? `
+    {
+      "summary": "2-3 sentences describing attention distribution numerically across sessions",
+      "mode": "comparison",
+      "patterns": ["observation with % value", "observation with % value"],
+      "improvements": ["zone name recorded X% average attention across N sessions"],
+      "recommendations": ["specific suggestion referencing zone name and percentage"],
+      "score": 5
+    }
+    ` : `
+    {
+      "summary": "2-3 sentences describing attention distribution numerically",
+      "mode": "single",
+      "strengths": ["observation with % value"],
+      "improvements": ["zone name recorded X% attention"],
+      "recommendations": ["specific suggestion referencing zone name and percentage"],
+      "score": 5
+    }
+    `}
+    `;
 
       const result = await model.generateContent(prompt);
 
