@@ -59,13 +59,13 @@ export default function SessionList() {
       q,
       (snapshot) => {
         const getGroupFromCode = (code) => {
-  if (!code) return "Unknown";
-  const prefix = code.toUpperCase();
-  if (prefix.startsWith("IT")) return "IT Students";
-  if (prefix.startsWith("MKT")) return "Marketing Students";
-  if (prefix.startsWith("ADT")) return "Marketing Professionals";
-  return code.split("-")[0] || "Unknown";
-};
+          if (!code) return "Unknown";
+          const prefix = code.toUpperCase();
+          if (prefix.startsWith("IT")) return "IT Students";
+          if (prefix.startsWith("MKT")) return "Marketing Students";
+          if (prefix.startsWith("ADT")) return "Marketing Professionals";
+          return code.split("-")[0] || "Unknown";
+        };
 
       const data = snapshot.docs.map((doc) => {
         const d = doc.data();

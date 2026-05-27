@@ -9,6 +9,7 @@ import { Button } from "../components/Button";
 import { Alert } from "../components/Alert";
 import { HeatmapLegend } from "../components/HeatmapLegend";
 
+
 export default function Comparison() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState([]);
@@ -24,12 +25,40 @@ export default function Comparison() {
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
 
+  const getGroupFromCode = (code) => {
+    if (!code) return "Unknown";
+
+    const prefix = code.toUpperCase();
+
+    if (prefix.startsWith("IT")) return "IT Students";
+    if (prefix.startsWith("MKT")) return "Marketing Students";
+    if (prefix.startsWith("ADT")) return "Marketing Professionals";
+
+    return code.split("-")[0] || "Unknown";
+  };
+
+  const resolveParticipantGroup = (session) => {
+    return session.participantGroup && session.participantGroup !== "Unknown"
+      ? session.participantGroup
+      : getGroupFromCode(session.participantCode);
+  };
+  
   useEffect(() => {
     const fetchSessions = async () => {
       try {
         const q = query(collection(db, "sessions"), orderBy("dateConducted", "desc"));
         const snapshot = await getDocs(q);
-        const data = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        const data = snapshot.docs.map((doc) => {
+          const d = doc.data();
+
+          const resolvedGroup = resolveParticipantGroup(d);
+
+          return {
+            id: doc.id,
+            ...d,
+            participantGroup: resolvedGroup,
+          };
+        });
 
         const dataWithUrls = await Promise.all(
           data.map(async (session) => {
@@ -61,12 +90,23 @@ export default function Comparison() {
     fetchSessions();
   }, []);
 
+  // here is where i removed it
+
   const advertisements = ["All", ...new Set(sessions.map((s) => s.adMaterialId).filter(Boolean))];
-  const groups = ["All", ...new Set(sessions.map((s) => s.participantGroup).filter(Boolean))];
+  const groups = [
+    "All",
+    ...new Set(
+      sessions
+        .map((s) => resolveParticipantGroup(s))
+        .filter(Boolean)
+    ),
+  ];
 
   const availableSessions = sessions.filter((s) => {
     const matchAd = filterAd === "All" || s.adMaterialId === filterAd;
-    const matchGroup = filterGroup === "All" || s.participantGroup === filterGroup;
+    const matchGroup =
+      filterGroup === "All" ||
+      resolveParticipantGroup(s) === filterGroup;
     return matchAd && matchGroup;
   });
 
@@ -123,7 +163,13 @@ export default function Comparison() {
     setInsightsError("");
     setInsights(null);
 
-    const participantGroups = [...new Set(selectedSessions.map((s) => s.participantGroup).filter(Boolean))].join(", ");
+    const participantGroups = [
+      ...new Set(
+        selectedSessions
+          .map((s) => resolveParticipantGroup(s))
+          .filter(Boolean)
+      ),
+    ].join(", ");
     const adMaterialId = [...adSet][0] || "Unknown";
 
     try {
