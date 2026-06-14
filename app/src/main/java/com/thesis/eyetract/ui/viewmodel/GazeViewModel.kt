@@ -249,6 +249,21 @@ class GazeViewModel(application: Application) : AndroidViewModel(application),
                 )
                 Log.d("EyeTract_Sync", "SESSION saved to SQLCipher: $sessionId")
 
+                // ── Step 1.5: Save CALIBRATION_PARAMETERS to SQLCipher ─────
+                if (calibrationManager.isCalibrated()) {
+                    db.insertCalibrationParameters(
+                        sessionId = sessionId,
+                        coefX = calibrationManager.getCoefXString(),
+                        coefY = calibrationManager.getCoefYString(),
+                        sampleCount = calibrationManager.getCalibrationSampleCount(),
+                        screenWidth = calibrationManager.screenWidth,
+                        screenHeight = calibrationManager.screenHeight
+                    )
+                    Log.d("EyeTract_Sync", "CALIBRATION_PARAMETERS saved to SQLCipher: $sessionId")
+                } else {
+                    Log.w("EyeTract_Sync", "CALIBRATION_PARAMETERS not saved — calibration unavailable")
+                }
+
                 // ── Step 2: Save HEATMAP_OUTPUT to SQLCipher ──────────────
                 db.insertHeatmapOutput(
                     sessionId           = sessionId,

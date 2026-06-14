@@ -59,6 +59,13 @@ class CalibrationManager {
 
     fun isCalibrated(): Boolean = coefX != null && coefY != null
 
+    fun getCoefXString(): String = coefX?.joinToString(",") ?: ""
+
+    fun getCoefYString(): String = coefY?.joinToString(",") ?: ""
+
+    fun getCalibrationSampleCount(): Int = calibrationSamples.size
+
+
     fun predict(
         rawX: Float, rawY: Float,
         faceX: Float, faceY: Float,
