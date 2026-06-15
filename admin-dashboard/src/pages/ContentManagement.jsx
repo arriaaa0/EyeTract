@@ -8,7 +8,9 @@ import {
   updateDoc,
   addDoc,
 } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db } from "../firebase";
+import { storage } from "../firebase";
 import { useTheme } from "../context/ThemeContext";
 import { Button } from "../components/Button";
 import { StatusBadge } from "../components/StatusBadge";
@@ -62,33 +64,32 @@ export default function ContentManagement() {
     fetchSettings();
   }, []);
 
-const handleLogoUpload = (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  if (!["image/jpeg", "image/png"].includes(file.type)) {
-    setError("Only JPEG and PNG files are accepted.");
-    return;
-  }
+  const handleLogoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setError("Only JPEG and PNG files are accepted.");
+      return;
+    }
 
-  const reader = new FileReader();
-  reader.onload = (evt) => {
-    const img = new Image();
-    img.onload = () => {
-      // Resize to max 128x128 for Firestore storage
-      const canvas = document.createElement("canvas");
-      const MAX = 128;
-      const ratio = Math.min(MAX / img.width, MAX / img.height);
-      canvas.width = img.width * ratio;
-      canvas.height = img.height * ratio;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const compressed = canvas.toDataURL("image/png", 0.8);
-      setLogoPreview(compressed);
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const MAX = 128;
+        const ratio = Math.min(MAX / img.width, MAX / img.height);
+        canvas.width = img.width * ratio;
+        canvas.height = img.height * ratio;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL("image/png", 0.8);
+        setLogoPreview(compressed);
+      };
+      img.src = evt.target.result;
     };
-    img.src = evt.target.result;
+    reader.readAsDataURL(file);
   };
-  reader.readAsDataURL(file);
-};
 
   const saveBranding = async () => {
     setLoading(true);
@@ -100,12 +101,10 @@ const handleLogoUpload = (e) => {
         updatedAt: new Date().toISOString(),
       });
 
-      // Update global theme instantly
       if (themeMap[selectedTheme]) {
         setTheme(themeMap[selectedTheme]);
       }
 
-      // Update logo globally
       setLogo(logoPreview || null);
 
       setSuccess("Branding settings saved successfully!");
@@ -125,16 +124,30 @@ const handleLogoUpload = (e) => {
       return;
     }
     try {
+      setLoading(true);
+
+      // 1. Upload image to Firebase Storage under ads/
+      const storageRef = ref(storage, `ads/${Date.now()}_${file.name}`);
+      await uploadBytes(storageRef, file);
+
+      // 2. Get the download URL
+      const downloadUrl = await getDownloadURL(storageRef);
+
+      // 3. Save to Firestore WITH the downloadUrl
       await addDoc(collection(db, "adMaterials"), {
         name: file.name,
         dateUploaded: new Date().toISOString().split("T")[0],
         status: "Active",
+        downloadUrl: downloadUrl,
       });
+
       setSuccess("Material uploaded successfully!");
       setTimeout(() => setSuccess(""), 3000);
       fetchMaterials();
     } catch (err) {
       setError("Failed to upload material.");
+    } finally {
+      setLoading(false);
     }
   };
 
