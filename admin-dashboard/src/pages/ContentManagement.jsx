@@ -30,15 +30,25 @@ export default function ContentManagement() {
   const [renameValue, setRenameValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [fetchLoading, setFetchLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
   const { setTheme, themeMap, setLogo } = useTheme();
+  const ITEMS_PER_PAGE = 8;
 
   const fetchMaterials = async () => {
     setFetchLoading(true);
     try {
       const snapshot = await getDocs(collection(db, "adMaterials"));
-      setMaterials(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+
+      setMaterials(
+        snapshot.docs.map((d) => ({
+          id: d.id,
+          ...d.data(),
+        }))
+      );
+
+      setCurrentPage(1);
     } catch (err) {
       setError("Failed to load materials.");
     } finally {
@@ -188,6 +198,13 @@ export default function ContentManagement() {
     }
   };
 
+  const totalPages = Math.ceil(materials.length / ITEMS_PER_PAGE);
+
+  const paginatedMaterials = materials.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  );
+
   return (
     <div className="p-6">
       <div className="mb-6">
@@ -314,8 +331,9 @@ export default function ContentManagement() {
             No materials yet. Upload your first ad material above.
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-4 gap-4 mt-6">
-            {materials.map((material) => (
+            {paginatedMaterials.map((material) => (
               <div
                 key={material.id}
                 className={`border border-[#E0E4E8] rounded-lg overflow-hidden ${
@@ -387,6 +405,65 @@ export default function ContentManagement() {
               </div>
             ))}
           </div>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-1 mt-6">
+              {/* Previous */}
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg border border-[#E0E4E8] text-sm text-[#6B7280] hover:bg-[#F4F6F8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Previous
+              </button>
+
+              {/* Page Numbers */}
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
+                if (
+                  page === 1 ||
+                  page === totalPages ||
+                  page === currentPage ||
+                  page === currentPage - 1 ||
+                  page === currentPage + 1
+                ) {
+                  return (
+                    <button
+                      key={page}
+                      onClick={() => setCurrentPage(page)}
+                      className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                        page === currentPage
+                          ? "text-white"
+                          : "border border-[#E0E4E8] text-[#6B7280] hover:bg-[#F4F6F8]"
+                      }`}
+                      style={page === currentPage ? { backgroundColor: "#2E9E8F" } : {}}
+                    >
+                      {page}
+                    </button>
+                  );
+                }
+
+                // Ellipsis
+                if (page === currentPage - 2 || page === currentPage + 2) {
+                  return (
+                    <span key={page} className="px-1 text-[#6B7280] text-sm">
+                      ...
+                    </span>
+                  );
+                }
+
+                return null;
+              })}
+
+              {/* Next */}
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg border border-[#E0E4E8] text-sm text-[#6B7280] hover:bg-[#F4F6F8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Next
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
     </div>
